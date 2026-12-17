@@ -1,0 +1,133 @@
+HUMANLIKE BRAIN PROTOTYPE: attention by chemistry, learning by relaxation
+
+--- A. Competitive binding at equilibrium vs softmax ---
+
+  scores s             2.00   -1.00    0.50    3.00   -2.00    1.00
+  softmax(s)         0.2284  0.0114  0.0510  0.6210  0.0042  0.0840
+  bound/Σbound c=1     0.2284  0.0114  0.0510  0.6210  0.0042  0.0840   max|Δ| = 1.1E-016   free = 0.0300
+  bound/Σbound c=10    0.2284  0.0114  0.0510  0.6210  0.0042  0.0840   max|Δ| = 1.1E-016   free = 0.0031
+  bound/Σbound c=1E+03 0.2284  0.0114  0.0510  0.6210  0.0042  0.0840   max|Δ| = 1.1E-016   free = 0.0000
+  bound/Σbound c=1E+06 0.2284  0.0114  0.0510  0.6210  0.0042  0.0840   max|Δ| = 1.1E-016   free = 0.0000
+
+  Among bound ligands the distribution equals softmax for every c (to rounding).
+  The free fraction is an extra 'sink' key; c = 1 gives e^s / (1 + Σe^s).
+
+--- B. Kinetics: time to equilibrium (Gillespie, 20 000 ligands, c = 100) ---
+
+  Time unit = 1/kOn, the time a free ligand needs to hit one receptor.
+  scale σ       t=0.1      t=1  t=1E+01  t=1E+02  t=1E+03  t=1E+04  t=1E+05  t=1E+06   t(TV<0.02)
+  σ = 0.5       0.196    0.198    0.182    0.087    0.008    0.009    0.006    0.003      1E+03
+  σ = 1         0.381    0.381    0.352    0.188    0.013    0.002    0.007    0.005      1E+03
+  σ = 2         0.585    0.581    0.533    0.394    0.108    0.003    0.005    0.002      1E+04
+  σ = 3         0.701    0.696    0.640    0.508    0.260    0.008    0.002    0.002      1E+04
+  σ = 4         0.766    0.744    0.685    0.562    0.374    0.056    0.001    0.002      1E+05
+
+  Sharper attention (larger σ) needs longer: strong binders let go slowly, so the
+  chemistry pays for a confident decision in time.
+  The small floor that remains is molecular noise (20 000 molecules).
+
+  The receptor excess c is a speed knob. Measured time to TV < 0.02 vs the residence
+  time of the strongest binder, 1/kOff(best) = c·e^{s_max}:
+       c   σ   s_max    measured   c·e^{s_max}   ratio   free fraction
+       1   1     1.5          10          4.48    2.23     0.0966
+       1   2     3.0        31.6          20.1    1.57     0.0355
+       1   4     6.0         158           403    0.39     0.0023
+      10   1     1.5         100          44.8    2.23     0.0106
+      10   2     3.0         316           201    1.57     0.0037
+      10   4     6.0    1.58E+03      4.03E+03    0.39     0.0002
+     100   1     1.5         794           448    1.77     0.0011
+     100   2     3.0    3.16E+03      2.01E+03    1.57     0.0004
+     100   4     6.0    1.58E+04      4.03E+04    0.39     0.0000
+
+  Equilibration time is proportional to c and within a small factor of c·e^{s_max}: lowering c
+  makes the chemistry faster (c = 1 is 100× faster than c = 100), at the
+  price of more free (unused) ligand, i.e. a stronger attention sink.
+
+--- C. Molecular noise: N molecules sampled at equilibrium ---
+
+       N   mean TV   TV·√N
+       10    0.1585    0.50
+      100    0.0488    0.49
+     1000    0.0174    0.55
+    10000    0.0056    0.56
+   100000    0.0017    0.53
+
+  Error falls as 1/√N (TV·√N constant): 100× more molecules, 10× less noise.
+
+--- D. Transformer with chemical attention ---
+
+  Training the reference transformer (neurons/, backprop, 400 steps)...
+  arithmetic softmax:                  accuracy 100.0 %
+
+  chemistry, exact equilibrium, c=1e3: accuracy 100.0 %
+    largest |score| on the test set: 10.0, so binding energies up to 10.0 kT (antibodies reach ~25 kT)
+  chemistry, exact, c=1 (strong sink): accuracy 100.0 %
+
+  molecules per attention row (c = 1e3, body temperature):
+    N =     1   accuracy 79.0 %
+    N =     2   accuracy 97.0 %
+    N =     3   accuracy 100.0 %
+    N =     5   accuracy 100.0 %
+    N =    10   accuracy 100.0 %
+    N =    20   accuracy 100.0 %
+    N =    50   accuracy 100.0 %
+    N =   100   accuracy 100.0 %
+    N =  1000   accuracy 100.0 %
+
+  temperature (τ = T/T_body, exact equilibrium): fever flattens attention
+    τ = 0.5    accuracy 100.0 %
+    τ = 1      accuracy 100.0 %
+    τ = 1.5    accuracy 100.0 %
+    τ = 2      accuracy 100.0 %
+    τ = 3      accuracy 82.0 %
+    τ = 5      accuracy 11.0 %
+
+--- F. A network that learns by relaxing (equilibrium propagation, XOR) ---
+
+  epoch    1  loss 0.16672  accuracy 2/4
+  epoch   50  loss 0.03517  accuracy 3/4
+  epoch   80  loss 0.00651  accuracy 4/4
+  XOR truth table (free-phase equilibrium):
+    0 0 -> 0.191  (target 0.1)
+    0 1 -> 0.784  (target 0.9)
+    1 0 -> 0.727  (target 0.9)
+    1 1 -> 0.125  (target 0.1)
+  solved=True  loss=0.00651  relax steps/inference=46.2  units=13  weights=36
+  EqProp vs finite-difference gradient over 15 weights: cosine = 1.000000, max relative error = 9.02E-008 (beta=1E-004, eps=1E-005) -> PASS (threshold cosine > 0.99)
+
+--- E. Physical budget ---
+
+  kT at 310 K            4.28E-021 J
+  Landauer (kT·ln2)      2.97E-021 J per erased bit
+
+  human: 20 W / 1E+015 events/s = 2.0E-014 J per event = 6.7E+006 × Landauer
+
+  diffusion time t = x²/2D (ions, D = 1e-9 m²/s):
+    10 µm (neuron)                50 ms
+    1 µm                         500 µs
+    100 nm (humanlike element)         5 µs
+    10 nm                         50 ns
+
+  humanlike: 0.12 L, 100 nm elements, 50 % filled -> 6.0E+016 elements
+  all of them at 1E+006 Hz -> 6.0E+022 ops/s -> 8.3E-023 J/op = 0.028 × Landauer
+  That is BELOW the Landauer limit: the humanlike cannot run every element at full clock
+  irreversibly. What the power budget allows:
+    at     1 × Landauer per op: 1.7E+021 ops/s =  2.809 % of elements active (human: 1E+015)
+    at    30 × Landauer per op: 5.6E+019 ops/s =  0.094 % of elements active (human: 1E+015)
+    at  1000 × Landauer per op: 1.7E+018 ops/s =  0.003 % of elements active (human: 1E+015)
+  So the design is sparse (a small fraction active at a time) or mostly reversible.
+
+  binding speed kOn·c_eff (kOn = 1e8 /M/s):
+    (reference row σ = 2 reaches softmax after 31.6/kOn at c = 1 and 3.16E+03/kOn at c = 100)
+    1 receptor per (100 nm)³ box   c_eff = 1.7E-006 M -> 1/kOn = 6.02 ms, decision ≈ 190 ms (c=1) / 19 s (c=100)
+    tethered, 1 mM                 c_eff = 1.0E-003 M -> 1/kOn = 10 µs, decision ≈ 316 µs (c=1) / 31.6 ms (c=100)
+    tethered, 10 mM                c_eff = 1.0E-002 M -> 1/kOn = 1 µs, decision ≈ 31.6 µs (c=1) / 3.16 ms (c=100)
+  Free diffusion in a nanoscale box is far too slow; tethering ligand and receptors
+  (high effective concentration) is what makes µs chemistry possible.
+
+  chemical attention: 3 molecules/row × 10 kT readout = 1.3E-019 J per attention row
+    -> 3.9E+019 attention rows per second on 5 W
+
+  relaxing network (XOR): 46 relaxation steps × (36 connections, 13 units)
+    ≈ 3.9E+003 elementary updates per inference; at 30 × Landauer: 3.5E-016 J
+

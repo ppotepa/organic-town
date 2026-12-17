@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>HumanLike</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- world/ is a separate project (the game). -->
+  <ItemGroup>
+    <Compile Remove="world/**" />
+    <None Remove="world/**" />
+  </ItemGroup>
+
+  <!-- Reuse the readable transformer in ../neurons/ unchanged. -->
+  <ItemGroup>
+    <Compile Include="../neurons/Tensor.cs" Link="neurons/Tensor.cs" />
+    <Compile Include="../neurons/Transformer.cs" Link="neurons/Transformer.cs" />
+    <Compile Include="../neurons/TransformerDemo.cs" Link="neurons/TransformerDemo.cs" />
+  </ItemGroup>
+
+</Project>
