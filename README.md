@@ -15,6 +15,11 @@ The point of the project is a question: **when does a bigger memory make a bette
 switch, every switch has a predicted effect written down before the test, and the results, failures included, are in
 [`town/PREDICTIONS.md`](town/PREDICTIONS.md).
 
+## Where it is going
+
+The target project for this work is **UnKnow**. The NPC brains, their memory and the town's mechanisms are built
+and tested here, so that they can be used there.
+
 ## What is here
 
 | Folder | What it is |
