@@ -24,12 +24,28 @@ public sealed partial class TownSim
         var left = new List<(Job, int)>();
         foreach (var (job, work) in _vacancies)
         {
-            Npc? pick = null;
+            Npc? pick = null; int pickSteps = int.MaxValue;
             foreach (var p in People)
-                if (p.Alive && p.Job == Job.None && p.Age >= 16) { pick = p; break; }
+                if (p.Alive && p.Job == Job.None && p.Age >= 16)
+                {
+                    if (!Cfg.BigTown) { pick = p; break; }
+                    // Big town (14.1): the jobless adult nearest the workplace (steps from its home door; ties to the lowest id).
+                    int st = p.Home >= 0 && work >= 0 ? Paths.Steps(work, Map.Buildings[p.Home].DoorX, Map.Buildings[p.Home].DoorY) : int.MaxValue - 1;
+                    if (pick is null || st < pickSteps) { pick = p; pickSteps = st; }
+                }
+            if (pick is null && Cfg.Gatherers)   // 15.4: the nearest gatherer moves up to a real job
+            {
+                foreach (var p in People)
+                    if (p.Alive && !p.IsStranger && p.Job == Job.Gatherer && p.Age >= 16 && job != Job.Gatherer)
+                    {
+                        int st = p.Home >= 0 && work >= 0 ? Paths.Steps(work, Map.Buildings[p.Home].DoorX, Map.Buildings[p.Home].DoorY) : int.MaxValue - 1;
+                        if (pick is null || st < pickSteps) { pick = p; pickSteps = st; }
+                    }
+            }
             if (pick is not null)
             {
                 SetJob(pick, job, work);
+                if (Cfg.LabourMarket) { pick.HiredTick = Tick; pick.UnhappyDays = 0; }
                 pick.AddEvent(new NpcEvent(Tick, EventKind.Felt, $"took a job as {job.ToString().ToLowerInvariant()}", -1, work));
                 VacanciesFilledLocal++;
             }
@@ -61,6 +77,7 @@ public sealed partial class TownSim
         string first = Cfg.Sexes ? NameFor(sex, id) : LifeNames[rng.Next(LifeNames.Length)];
         var n = AddPerson(home, work, job, slots, traits, $"{first} {id}");
         n.Sex = sex;
+        if (Cfg.LabourMarket) n.HiredTick = Tick;
         n.Age = 18 + rng.NextDouble() * 12;
         n.AddEvent(new NpcEvent(Tick, EventKind.Felt, $"came to town to work as {job.ToString().ToLowerInvariant()}", -1, work));
         return true;

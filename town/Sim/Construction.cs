@@ -44,6 +44,13 @@ public sealed partial class TownSim
     {
         var (px, py) = Plaza();
         double d = Math.Sqrt((b.DoorX - px) * (b.DoorX - px) + (b.DoorY - py) * (b.DoorY - py));
+        if (Cfg.BigTown && Taverns.Length > 1)   // 14.1: the distance to the nearest district centre (the Old Town plaza, or another district's tavern)
+            foreach (int t in Taverns)
+            {
+                if (t == Tavern) continue;
+                var c = Map.Buildings[t];
+                d = Math.Min(d, Math.Sqrt((double)(b.DoorX - c.DoorX) * (b.DoorX - c.DoorX) + (double)(b.DoorY - c.DoorY) * (b.DoorY - c.DoorY)));
+            }
         return Math.Max(10, 30 - d / 4);
     }
 
@@ -164,10 +171,11 @@ public sealed partial class TownSim
     }
 
     /// Pay from money first, then savings.
-    static void Pay(Npc n, double amount)
+    void Pay(Npc n, double amount)
     {
         double fromMoney = Math.Min(Math.Max(n.Money, 0), amount);
         n.Money -= fromMoney;
         n.Savings -= amount - fromMoney;
+        if (Cfg.ClosedMoney) Vault -= amount - fromMoney;   // stage 16.1: savings are paid out of the bank's vault
     }
 }

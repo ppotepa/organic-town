@@ -26,10 +26,12 @@ if (args.Length > 0 && args[0] == "headless")
     return;
 }
 
-// The window starts with the big town of stage 13 (256 x 160, three districts, 400 people), roads that change (stage 8b),
-// the cemetery, mourning and the church. `BigTown=false` gives the organic town of 100 people, and `BigTown=false
-// Organic=false` the grid town. Experiments and hashes keep the TownConfig defaults (all off).
-var winCfg = new TownConfig { Seed = seed, BigTown = true, People = 400, Organic = true, RoadBuilding = true, RoadDecay = true, Graves = true, Mourning = true, Church = true };
+// The window starts with the full town (stage 14.0, Sim/Presets.cs): the big town of stage 13 (256 x 160, three districts,
+// 400 people) with every mechanism of stages 0-13 on. `BigTown=false` gives the organic town of 100 people, `Preset=none`
+// the TownConfig defaults. Experiments and hashes keep the TownConfig defaults unless given Preset=Full.
+var winCfg = new TownConfig { Seed = seed };
+if (!args.Any(x => x.StartsWith("Preset=", StringComparison.OrdinalIgnoreCase))) Presets.ApplyFull(winCfg);
 StateHash.ApplySettings(winCfg, args);   // e.g. dotnet run -c Release -- EncodingAttention=true UseConfidence=true
 if (!winCfg.BigTown && !args.Any(x => x.StartsWith("People=", StringComparison.OrdinalIgnoreCase))) winCfg.People = 100;
+if (winCfg.PeopleCap > 0 && !args.Any(x => x.StartsWith("PeopleCap=", StringComparison.OrdinalIgnoreCase))) winCfg.PeopleCap = Presets.CapFor(winCfg.People);
 Town.Render.Viewer.Run(new TownSim(winCfg));

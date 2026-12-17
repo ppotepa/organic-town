@@ -61,8 +61,8 @@ public sealed partial class TownSim
         {
             if (g.Id == c.Id || !OnShiftGuard(g)) continue;
             bool near = i.Building >= 0 && g.Inside == i.Building
-                        || g.Inside < 0 && Math.Max(Math.Abs(g.X - i.X), Math.Abs(g.Y - i.Y)) <= ArrestRadius
-                        || g.Inside >= 0 && Math.Max(Math.Abs(g.X - i.X), Math.Abs(g.Y - i.Y)) <= ArrestRadius;
+                        || g.Inside < 0 && Math.Max(Math.Abs(g.X - i.X), Math.Abs(g.Y - i.Y)) <= ArrestRadius * (Cfg.Wear && g.Armed ? 1.5 : 1)   // 18.1: an armed guard steps in from farther
+                        || g.Inside >= 0 && Math.Max(Math.Abs(g.X - i.X), Math.Abs(g.Y - i.Y)) <= ArrestRadius * (Cfg.Wear && g.Armed ? 1.5 : 1);
             if (!near) continue;
             var r = _book.Count > 0 && _book[^1].Incident == i.Id ? _book[^1] : null;
             if (Cfg.Bribes && g.P.C < 0.35 && c.Money >= 5)
@@ -123,14 +123,14 @@ public sealed partial class TownSim
         if (n.PatrolPaid >= 0)
         {
             long dt = Math.Min(Tick - n.PatrolPaid, 2 * Cfg.ReplanTicks) - (n.Stats.WorkTicks - n.PatrolWorkTicks);
-            if (dt > 0) { n.Money += Cfg.WagePerTick * dt; n.Stats.WorkTicks += (int)dt; }
+            if (dt > 0) { PayWageHour(n, Cfg.WagePerTick * dt); n.Stats.WorkTicks += (int)dt; }
         }
         n.PatrolPaid = Tick; n.PatrolWorkTicks = n.Stats.WorkTicks;
         // A hungry guard first eats or buys food, as anyone else would (normal planning), then goes back on patrol.
         if (n.Hunger >= Cfg.HungryAt && (n.Pantry > 0 || n.Money >= Cfg.Price)) { n.PatrolPaid = -1; return; }
         if (n.PatrolTarget < 0 || Tick - n.PatrolTick >= PatrolRetarget)
         {
-            n.PatrolTarget = PatrolTargetFor();
+            n.PatrolTarget = PatrolTargetFor(n);
             n.PatrolTick = Tick;
         }
         Set(n, Goal.Home, n.PatrolTarget);
@@ -138,7 +138,7 @@ public sealed partial class TownSim
     }
 
     /// The place of the most recent known report of the last 2 days; else the Market or a building on the plaza side.
-    int PatrolTargetFor()
+    int PatrolTargetFor(Npc guard)
     {
         for (int k = _book.Count - 1; k >= 0; k--)
         {
@@ -156,11 +156,13 @@ public sealed partial class TownSim
             if (best >= 0) return best;
         }
         _patrolRng ??= new Random(Cfg.Seed * 217645177 + 79);
-        if (_patrolRng.Next(2) == 0) return Market;
-        var mk = Map.Buildings[Market];
+        // Big town (14.1): the guard patrols around the market of its own district.
+        int home = Cfg.BigTown ? MarketForFarmer(guard) : Market;
+        if (_patrolRng.Next(2) == 0) return home;
+        var mk = Map.Buildings[home];
         var side = Map.Buildings.Where(b => b.Kind != BuildingKind.Lot && b.Kind != BuildingKind.Plot
                                             && Math.Max(Math.Abs(b.DoorX - mk.DoorX), Math.Abs(b.DoorY - mk.DoorY)) <= 14).ToList();
-        return side.Count == 0 ? Market : side[_patrolRng.Next(side.Count)].Id;
+        return side.Count == 0 ? home : side[_patrolRng.Next(side.Count)].Id;
     }
 
     // ---------------------------------------------------------------- once a day
@@ -257,7 +259,7 @@ public sealed partial class TownSim
         foreach (var o in People)
         {
             if (!o.Alive) continue;
-            if (o.Home == vh && vh >= 0 || gh >= 0 && o.Inside == gh || o.Inside == Market) o.ArrestsSeen += 1;
+            if (o.Home == vh && vh >= 0 || gh >= 0 && o.Inside == gh || o.Inside == Market || Cfg.BigTown && o.Inside >= 0 && Map.Buildings[o.Inside].Kind == BuildingKind.Market) o.ArrestsSeen += 1;
             if (Cfg.Trust && o.Id != c.Id)
             {
                 var ti = TrustOf(o);

@@ -11,8 +11,19 @@ public static class StateHash
     public static List<string> ApplySettings(TownConfig cfg, IEnumerable<string> args)
     {
         var rest = new List<string>();
-        foreach (var a in args)
+        var list = args.ToList();
+        // Stage 14.0: Preset=Name first, whatever its place; the other Name=value then override it. The full town's
+        // room for people follows People unless PeopleCap is given.
+        bool preset = false;
+        foreach (var a in list)
+            if (a.StartsWith("Preset=", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Presets.Apply(cfg, a[7..])) throw new ArgumentException($"no preset {a[7..]}");
+                preset = true;
+            }
+        foreach (var a in list)
         {
+            if (a.StartsWith("Preset=", StringComparison.OrdinalIgnoreCase)) continue;
             int eq = a.IndexOf('=');
             var f = eq > 0 ? typeof(TownConfig).GetField(a[..eq]) : null;
             if (f is null) { rest.Add(a); continue; }
@@ -22,6 +33,8 @@ public static class StateHash
                 : f.FieldType.IsEnum ? Enum.Parse(f.FieldType, v) : throw new ArgumentException($"cannot set {f.Name}");
             f.SetValue(cfg, val);
         }
+        if (preset && cfg.PeopleCap > 0 && !list.Any(x => x.StartsWith("PeopleCap=", StringComparison.OrdinalIgnoreCase)))
+            cfg.PeopleCap = Presets.CapFor(cfg.People);
         return rest;
     }
 
@@ -54,6 +67,28 @@ public static class StateHash
             }
         }
         foreach (var a in sim.Animals) { I(a.X); I(a.Y); D(a.Health); I((int)a.State); I(a.Target); }
+        if (sim.Cfg.ClosedMoney || sim.Cfg.Barter)   // stage 16: tills, treasury, the bank's vault, wages owed
+        {
+            foreach (double v in sim.Till) D(v);
+            D(sim.Treasury); D(sim.Vault);
+            foreach (var n in sim.People) D(n.WageOwed);
+        }
+        if (sim.Cfg.MarketPrices) sim.HashPrices(D, I);   // stage 16.2
+        if (sim.Cfg.LivingAnimals) sim.HashWild(D, I);    // stage 17.2
+        if (sim.Cfg.Livestock) sim.HashLivestock(D, I);   // stage 17.3
+        if (sim.Cfg.LabourMarket) sim.HashLabour(D, I);   // stage 16.4
+        if (sim.Cfg.Wear) sim.HashWear(D, I);             // stage 18.1
+        if (sim.Cfg.Crafts) sim.HashCrafts(D, I);         // stage 18.3-18.7
+        if (sim.Cfg.Barter) sim.HashBarter(D, I);         // stage 16.6
+        if (sim.Cfg.Horses) sim.HashHorses(D, I);         // stage 17.4
+        if (sim.Cfg.Exchange) sim.HashExchange(D, I);     // stage 16.5
+        if (sim.Cfg.Festivals) sim.HashFestivals(I);      // stage 19.1
+        if (sim.Cfg.LivingForest && sim.Biomass is not null) foreach (float v in sim.Biomass) U(BitConverter.SingleToUInt32Bits(v));   // stage 17.1
+        if (sim.Cfg.Goods && sim.Inv is not null)   // stage 15: goods in buildings and loads being carried
+        {
+            foreach (double v in sim.Inv) D(v);
+            foreach (var n in sim.People) { I((int)n.CarryGood); D(n.CarryAmount); I(n.CarryTo); }
+        }
         I(sim.Map.Width * 31 + sim.Hunts.Count);
         return h;
     }

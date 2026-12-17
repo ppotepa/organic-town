@@ -63,26 +63,27 @@ public sealed partial class TownSim
             double dep = (Saving(n) ? 1.0 : n.Patience) * (n.Money - reserve);
             if (dep >= 1)
             {
-                n.Money -= dep; n.Savings += dep; Deposits++;
+                n.Money -= dep; n.Savings += dep; Deposits++; if (Cfg.ClosedMoney) Vault += dep;
                 n.AddEvent(new NpcEvent(Tick, EventKind.Decided, $"deposited {dep:F1} at the bank", -1, b));
             }
             if (n.Money < Cfg.Price && n.Savings > 0)
             {
                 double w = Math.Min(n.Savings, 2 * reserve);
+                if (Cfg.ClosedMoney) { w = Math.Min(w, Math.Max(Vault, 0)); Vault -= w; }   // stage 16.1: the bank pays out only what it holds
                 n.Savings -= w; n.Money += w; Withdrawals++;
                 n.AddEvent(new NpcEvent(Tick, EventKind.Decided, $"withdrew {w:F1} from the bank", -1, b));
             }
         }
-        if (WantsLoan(n))
+        if (WantsLoan(n) && (!Cfg.ClosedMoney || Vault >= LoanSize))   // stage 16.1: lends only from deposits
         {
-            n.Debt += LoanSize; n.Money += LoanSize; Loans++;
+            n.Debt += LoanSize; n.Money += LoanSize; Loans++; if (Cfg.ClosedMoney) Vault -= LoanSize;
             n.LoanDue = Tick + LoanDays * TownClock.TicksPerDay;
             n.Mem.StorePromise(-1, (float)n.Debt, n.LoanDue, Tick);
             n.AddEvent(new NpcEvent(Tick, EventKind.Felt, $"borrowed {LoanSize:F0} from the bank, due in {LoanDays} days", -1, b));
         }
         if (n.Debt > 0 && n.Money > reserve + n.Debt)
         {
-            n.Money -= n.Debt; Repaid++;
+            n.Money -= n.Debt; Repaid++; if (Cfg.ClosedMoney) Vault += n.Debt;
             n.AddEvent(new NpcEvent(Tick, EventKind.Felt, $"repaid {n.Debt:F1} to the bank", -1, b));
             n.Debt = 0; n.LoanDue = int.MaxValue;
             n.Mem.ClearPromises(-1);

@@ -16,11 +16,11 @@
     <None Remove="world/**" />
   </ItemGroup>
 
-  <!-- Reuse the readable transformer in ../neurons/ unchanged. -->
+  <!-- Reuse the readable transformer from the parent project (neurons/) unchanged. -->
   <ItemGroup>
-    <Compile Include="../neurons/Tensor.cs" Link="neurons/Tensor.cs" />
-    <Compile Include="../neurons/Transformer.cs" Link="neurons/Transformer.cs" />
-    <Compile Include="../neurons/TransformerDemo.cs" Link="neurons/TransformerDemo.cs" />
+    <Compile Include="../Tensor.cs" Link="neurons/Tensor.cs" />
+    <Compile Include="../Transformer.cs" Link="neurons/Transformer.cs" />
+    <Compile Include="../TransformerDemo.cs" Link="neurons/TransformerDemo.cs" />
   </ItemGroup>
 
 </Project>

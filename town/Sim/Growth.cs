@@ -24,6 +24,8 @@ public sealed partial class TownSim
         var rng = _growthRng ??= new Random(Cfg.Seed * 198491317 + 83);
         int lot = FreeLot();
         if (lot < 0) return;                       // every reserved lot is on the map
+        _growCentre = null;
+        if (Cfg.BigTown) _growCentre = PickGrowthCentre(rng);   // 14.1: grow around one district centre, drawn by population
 
         // What the town needs today, in this order: plots, housing, a workshop for the jobless.
         BuildingKind? kind = null;
@@ -48,7 +50,7 @@ public sealed partial class TownSim
                              rng, "Workshop " + NextNumber("Workshop "));
         if (b is null) return;                     // no room on the roads: the lot stays reserved
 
-        if (cost > 0 && (Cfg.Rent || Cfg.Taxes)) Treasury -= cost;
+        if (cost > 0 && (Cfg.Rent || Cfg.Taxes)) { Treasury -= cost; if (Cfg.ClosedMoney) ToYard(cost); }   // stage 16.1: materials and builders: the Yard's till
         LotsPlaced++;
         PlacedLots.Add(b.Id);
         if (kind == BuildingKind.Plot) LotPlots++;
@@ -75,8 +77,10 @@ public sealed partial class TownSim
     double EdgeRadius()
     {
         var ds = new List<double>();
+        var cs = _growCentre is null ? null : GrowthCentres();
+        int mine = cs is null ? -1 : cs.IndexOf(_growCentre!.Value);
         foreach (var b in Map.Buildings)
-            if (b.Kind == BuildingKind.House && b.Placed) ds.Add(GrowthDist(b.DoorX, b.DoorY));
+            if (b.Kind == BuildingKind.House && b.Placed && (cs is null || NearestCentre(cs, b.DoorX, b.DoorY) == mine)) ds.Add(GrowthDist(b.DoorX, b.DoorY));
         if (ds.Count == 0) return 0;
         ds.Sort();
         return ds[(int)Math.Ceiling(0.8 * ds.Count) - 1];
@@ -88,8 +92,49 @@ public sealed partial class TownSim
 
     double GrowthDist(int x, int y)
     {
-        double dx = x - Map.CentreX, dy = y - Map.CentreY;
+        double cx = _growCentre?.X ?? Map.CentreX, cy = _growCentre?.Y ?? Map.CentreY;
+        double dx = x - cx, dy = y - cy;
         return Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    (double X, double Y)? _growCentre;   // big town: the district centre today's lot grows around; null = the map centre
+
+    /// District centres of the big town: the Old Town (map centre) and every other tavern's door.
+    List<(double X, double Y)> GrowthCentres()
+    {
+        var c = new List<(double X, double Y)> { (Map.CentreX, Map.CentreY) };
+        foreach (int t in Taverns) if (t != Tavern) c.Add((Map.Buildings[t].DoorX, Map.Buildings[t].DoorY));
+        return c;
+    }
+
+    int NearestCentre(List<(double X, double Y)> cs, int x, int y)
+    {
+        int best = 0; double bd = double.MaxValue;
+        for (int i = 0; i < cs.Count; i++)
+        {
+            double d = (x - cs[i].X) * (x - cs[i].X) + (y - cs[i].Y) * (y - cs[i].Y);
+            if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+
+    /// One centre with probability proportional to the living people whose home is nearest to it (always one draw).
+    (double X, double Y)? PickGrowthCentre(Random rng)
+    {
+        var cs = GrowthCentres();
+        double roll = rng.NextDouble();
+        if (cs.Count <= 1) return null;
+        var w = new int[cs.Count]; int total = 0;
+        foreach (var n in People)
+        {
+            if (!n.Alive || n.Home < 0) continue;
+            var h = Map.Buildings[n.Home];
+            w[NearestCentre(cs, h.DoorX, h.DoorY)]++; total++;
+        }
+        if (total == 0) return null;
+        double r = roll * total; double acc = 0;
+        for (int i = 0; i < cs.Count; i++) { acc += w[i]; if (r < acc) return cs[i]; }
+        return cs[^1];
     }
 
     /// The lowest-id reserved lot, or −1.

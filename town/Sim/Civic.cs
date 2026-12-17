@@ -2,7 +2,7 @@ namespace Town.Sim;
 
 /// <summary>A note on the tavern board: a stock report someone pinned up.</summary>
 /// Tavern: where the note was pinned (stage 13: each tavern has its own board; −1 before).
-public readonly record struct Notice(int Author, int Shop, bool HadGoods, int ObservedAt, int Posted, int Tavern = -1);
+public readonly record struct Notice(int Author, int Shop, bool HadGoods, int ObservedAt, int Posted, int Tavern = -1, double Price = 0);
 
 /// <summary>Stage 5.3: a notice board in the tavern (written gossip that does not change when passed on) and a leader,
 /// the NPC with the best reputation.</summary>
@@ -25,6 +25,9 @@ public sealed partial class TownSim
             var author = People[nt.Author];
             n.Mem.Store(new Memo { Kind = MemoKind.Stock, Subject = nt.Shop, Value = nt.HadGoods ? 1 : 0, ObservedAt = nt.ObservedAt, Source = nt.Author, Hops = 1 },
                 Tick, TrustGain(n, author, Topic.Stock));
+            if (Cfg.PriceMemory && nt.Price > 0)   // stage 16.3: the note carries the price
+                n.Mem.Store(new Memo { Kind = MemoKind.Price, Subject = nt.Shop, Value = (float)nt.Price, ObservedAt = nt.ObservedAt, Source = nt.Author, Hops = 1 },
+                    Tick, TrustGain(n, author, Topic.Stock));
             if (!n.Mem.KnowsPlace(nt.Shop))
                 n.Mem.Store(new Memo { Kind = MemoKind.Place, Subject = nt.Shop, Value = 1, ObservedAt = Tick, Source = nt.Author }, Tick);
             n.Stats.GossipHeard++; read++;
@@ -34,7 +37,7 @@ public sealed partial class TownSim
         if (slot < 0) return;
         var m = n.Mem.Items[slot];
         foreach (var x in Notices) if (x.Author == n.Id && x.Shop == m.Subject && (Taverns.Length == 1 || x.Tavern == n.Inside)) return;
-        Notices.Add(new Notice(n.Id, m.Subject, m.Value > 0, m.ObservedAt, Tick, n.Inside));
+        Notices.Add(new Notice(n.Id, m.Subject, m.Value > 0, m.ObservedAt, Tick, n.Inside, Cfg.PriceMemory ? n.Mem.OwnPrice(m.Subject) : 0));
         if (Notices.Count > 12 * Taverns.Length) Notices.RemoveAt(0);   // 12 notes a board
     }
 

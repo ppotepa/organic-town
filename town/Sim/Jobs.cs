@@ -55,7 +55,8 @@ public sealed partial class TownSim
     /// One tick of work for an NPC at its workplace (called from Inside when the NPC is working, with Cfg.NewJobs).
     partial void MaterialsWork(Npc n, double workFactor)
     {
-        if (n.Job == Job.Woodcutter)
+        if (n.Job == Job.Woodcutter && Cfg.LivingForest) FellWork(n);   // stage 17.1: wood only by felling trees
+        else if (n.Job == Job.Woodcutter)
         {
             double before = Wood;
             Wood = Math.Min(MaterialCap, Wood + WoodPerTick * workFactor);

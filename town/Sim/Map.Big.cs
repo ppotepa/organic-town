@@ -245,6 +245,7 @@ public sealed partial class Map
         foreach (var e in extras) if (e.Kind == BuildingKind.Cemetery) order.Add(e);
         foreach (var e in extras) if (e.Kind != BuildingKind.Church && e.Kind != BuildingKind.Cemetery) order.Add(e);
         Building? church = null;
+        int granaries = 0, butchers = 0, stables = 0;
         foreach (var e in order)
         {
             bool placed = false;
@@ -259,8 +260,29 @@ public sealed partial class Map
                     b = TryPlace(e.Kind, e.W, e.H, (x, y) => Math.Abs(x - c.DoorX) <= 18 && Math.Abs(y - c.DoorY) <= 14
                         && DistFromCentre(x, y) > dc + 2 && !InAnyPlaza(x, y), rng, e.Name);
                 }
+                if (e.Kind == BuildingKind.Granary)   // 15.3: the first by the Old Town plaza, the second by the Fieldside centre
+                {
+                    var (gx, gy) = _district[granaries % 2 == 0 ? 0 : 2];
+                    b = TryPlace(e.Kind, e.W, e.H, (x, y) => Math.Abs(x - gx) <= 14 && Math.Abs(y - gy) <= 12, rng, e.Name);
+                }
+                else if (e.Kind == BuildingKind.Butcher)   // 17.5: one by each district's centre
+                {
+                    var (bx, by) = _district[butchers % 3];
+                    b = TryPlace(e.Kind, e.W, e.H, (x, y) => Math.Abs(x - bx) <= 14 && Math.Abs(y - by) <= 12, rng, e.Name);
+                }
+                else if (e.Kind == BuildingKind.Stable)   // 17.5: Old Town, then Fieldside, by a road
+                {
+                    var (sx, sy) = _district[stables % 2 == 0 ? 0 : 2];
+                    b = TryPlace(e.Kind, e.W, e.H, (x, y) => Math.Abs(x - sx) <= 28 && Math.Abs(y - sy) <= 22 && DistTo(stables % 2 == 0 ? 0 : 2, x, y) >= 12, rng, e.Name);
+                }
+                else if (e.Kind == BuildingKind.Orchard || e.Kind == BuildingKind.Pasture || e.Kind == BuildingKind.Brewery)   // next to the fields (the brewery: 18.7)
+                {
+                    var farms = new List<Building>();
+                    foreach (var f in _buildings) if (f.Kind == BuildingKind.Farm) farms.Add(f);
+                    b = TryPlace(e.Kind, e.W, e.H, (x, y) => { foreach (var f in farms) if (Math.Abs(x - (f.X + f.W / 2)) <= f.W / 2 + 14 && Math.Abs(y - (f.Y + f.H / 2)) <= f.H / 2 + 12) return true; return false; }, rng, e.Name);
+                }
                 b ??= TryPlace(e.Kind, e.W, e.H, BigZone(e.Zone), rng, e.Name) ?? TryPlace(e.Kind, e.W, e.H, (_, _) => true, rng, e.Name);
-                if (b != null) { placed = true; if (e.Kind == BuildingKind.Church) church = b; }
+                if (b != null) { placed = true; if (e.Kind == BuildingKind.Church) church = b; if (e.Kind == BuildingKind.Granary) granaries++; if (e.Kind == BuildingKind.Butcher) butchers++; if (e.Kind == BuildingKind.Stable) stables++; }
             }
             if (!placed) return false;
         }
@@ -273,6 +295,8 @@ public sealed partial class Map
         ExtraZone.NearPlaza => ZoneFilter(ExtraZone.NearPlaza),
         ExtraZone.Mid => (x, y) => DistFromCentre(x, y) is var d && d >= 16 && d <= 38,
         ExtraZone.Edge => (x, y) => DistFromCentre(x, y) is var d && d > 30 && d <= 80,
+        ExtraZone.NearWoods => WoodsFilter(BigZone(ExtraZone.Edge)),
+        ExtraZone.NearRock => RockFilter(WoodsFilter(BigZone(ExtraZone.Edge))),   // 18.7
         _ => (_, _) => true,
     };
 }

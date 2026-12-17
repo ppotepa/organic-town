@@ -80,6 +80,7 @@ public sealed class TownConfig
     public int MapScale = 1;                      // 1 = 128 x 80 tiles; 2 = 256 x 160 with a second district
     public bool BigTown;                          // stage 13: a 256 x 160 town of three districts (Sim/Map.Big.cs); set People too (400)
     public int PeopleCap;                         // room for this many people (births, newcomers); 0 = People
+    public bool Districts;                        // stage 14.1: big-town fixes that change the stage 13 town (the after-work shopping intent goes to the nearest known shop)
 
     // Stage 7: family and generations. All off = stage 6, bit for bit.
     public bool Sexes;                            // names by sex (sex itself is only for couples and births: no difference in behaviour or jobs)
@@ -143,6 +144,38 @@ public sealed class TownConfig
     public bool ParishBook;                       // births, deaths and marriages written down, read in church; never fades
     public bool Signposts;                        // signposts at crossings put a place into the memory of passers-by
     public bool Generalise;                       // sleep forms categories; recall falls back to them
+
+    // Stage 15: goods from work (town/PLAN-14-20.md). All off = the town before, bit for bit.
+    public bool Goods;                            // buildings hold goods; food comes from fields, orchards and the woods, bread from grain; goods are carried
+    public bool Gatherers;                        // gatherers of berries, mushrooms and herbs; every adult works; unemployment as an indicator
+    public bool Spoilage;                         // goods spoil day by day; the granary keeps a reserve for winter (needs Goods)
+    public double GrainPerFarmerTick = 0.030, VegPerFarmerTick = 0.018, FruitPerTick = 0.020, ForagePerTick = 0.015, HerbsPerTick = 0.005;
+    public double GrainPerBread = 1.0;            // grain taken for each loaf
+    public int CarryMax = 40;                     // units one person carries, a sack (a cart carries more, stage 17)
+
+    // Stage 16: money and markets (town/PLAN-14-20.md). All off = the town before, bit for bit.
+    public bool ClosedMoney;                      // money is neither made by wages nor destroyed by purchases: it moves between people, tills and the treasury
+    public bool MarketPrices;                     // prices and wages follow supply and demand, day by day
+    public bool PriceMemory;                      // people remember prices (Price memos) and weigh them when choosing a shop
+    public bool LabourMarket;                     // workplaces hire and fire by need; the jobless look for the best wage
+    public bool Exchange;                         // an exchange: merchants trade between districts and over time; a price index
+    public bool Barter;                           // research: no coins, goods are traded for goods (not with ClosedMoney)
+    public double StartMoney = 60, StartTill = 200, StartTreasury = 2000;
+
+    // Stage 17: nature and transport (town/PLAN-14-20.md). All off = the town before, bit for bit.
+    public bool LivingForest;                     // the forest grows over half a year, spreads, and is cut by woodcutters
+    public bool LivingAnimals;                    // wild animals eat, breed in season and starve; no respawning from nothing
+    public bool Livestock;                        // pastures with sheep, cows, pigs and hens; herders, a butcher; wool, milk, eggs, meat, hides
+    public bool Horses;                           // stables, horses, carts that carry more and ride faster on roads; hay
+
+    // Stage 18: crafts (town/PLAN-14-20.md). All off = the town before, bit for bit.
+    public bool Crafts;                           // workshops have crafts (smithy, weaver, tailor, tannery, shoemaker, potter), a brewery and a mine; craft goods are made from inputs, carried and sold
+    public bool Wear;                             // clothes, shoes and tools wear out and are bought anew; cold without clothes; tools raise output; weapons for guards and hunters
+    public bool Mining;                           // a mine: ore and a little silver; with ClosedMoney the treasury mints coins from silver
+
+    // Stage 19: festivals and common life (town/PLAN-14-20.md). All off = the town before, bit for bit.
+    public bool Festivals;                        // harvest festival, fairs, the patron's day, weddings: the town gathers at the plaza
+    public bool RestDays;                         // Sunday is a day off for most; bakers bake more on Saturday
     public int ShoutRange = 10;                   // tiles: who hears a call
     public int MeatPerHunter = 2;                 // pantry portions for each hunter at a deer kill
     public double CropsEatenPerTick = 0.004;      // market produce lost per deer-minute in a field   // choice: kT for "has goods", kT per tile walked
@@ -151,8 +184,8 @@ public sealed class TownConfig
     public double WrongTurn = 0.15;               // chance per step of a wrong turn while wayfinding (no remembered route)
 }
 
-public enum Job : byte { None, Baker, Farmer, Vendor, Smith, Barkeep, Woodcutter, Quarrier, Builder, Guard, Priest, Doctor, Teacher, Banker }
-public enum Goal : byte { None, Home, Work, Buy, Tavern, Stroll, Hunt }
+public enum Job : byte { None, Baker, Farmer, Vendor, Smith, Barkeep, Woodcutter, Quarrier, Builder, Guard, Priest, Doctor, Teacher, Banker, Gatherer, Orchardist, Merchant, Herder, Butcher, Carter, Weaver, Tailor, Tanner, Shoemaker, Potter, Brewer, Miner }
+public enum Goal : byte { None, Home, Work, Buy, Tavern, Stroll, Hunt, Deliver, Fetch, BuyGoods, Festival, Trade }
 public enum Activity : byte { Walking, Sleeping, Resting, Working, Eating, Shopping, Socialising, Hunting, Fleeing }
 
 public enum EventKind : byte { Decided, Bought, SoldOut, Ate, Talked, Discovered, Worked, Slept, Route, Blocked, Felt, Spotted, Called, Heard, Hunt, Killed, Injured, Fled }
@@ -299,7 +332,7 @@ public sealed partial class TownSim
         Bakery = Map.OfKind(BuildingKind.Bakery).First().Id;
         Market = Map.OfKind(BuildingKind.Market).First().Id;
         Tavern = Map.OfKind(BuildingKind.Tavern).First().Id;
-        FoodShops = Map.OfKind(BuildingKind.Bakery).Concat(Map.OfKind(BuildingKind.Market)).Select(b => b.Id).ToArray();
+        FoodShops = Map.OfKind(BuildingKind.Bakery).Concat(Map.OfKind(BuildingKind.Market)).Concat(Map.OfKind(BuildingKind.Butcher)).Select(b => b.Id).ToArray();   // butchers: stage 17.3
         Taverns = Map.OfKind(BuildingKind.Tavern).Select(b => b.Id).ToArray();
         foreach (int b in FoodShops) Stock[b] = Map.Buildings[b].Kind == BuildingKind.Bakery ? 20 : 30;
 
@@ -308,7 +341,25 @@ public sealed partial class TownSim
         var farms = Map.OfKind(BuildingKind.Farm).Select(b => b.Id).ToArray();
         var shops = Map.OfKind(BuildingKind.Workshop).Select(b => b.Id).ToArray();
         var jobs = new List<(Job, int)>();
-        if (cfg.BigTown) AddBigJobs(jobs, cfg.People);
+        var orchards = Map.OfKind(BuildingKind.Orchard).Select(b => b.Id).ToArray();
+        var huts = Map.OfKind(BuildingKind.ForagerHut).Select(b => b.Id).ToArray();
+        bool goodsJobs = cfg.Goods;
+        var stables = cfg.Horses && cfg.Goods ? Map.OfKind(BuildingKind.Stable).Where(b => b.Placed).Select(b => b.Id).ToArray() : [];
+        var pastures = cfg.Livestock ? Map.OfKind(BuildingKind.Pasture).Select(b => b.Id).ToArray() : [];
+        var butcherShops = cfg.Livestock ? Map.OfKind(BuildingKind.Butcher).Select(b => b.Id).ToArray() : [];
+        if (cfg.BigTown) AddBigJobs(jobs, cfg.People, goodsJobs, orchards.Length > 0, cfg.Gatherers && huts.Length > 0, pastures.Length * 2, butcherShops.Length * 2, stables.Length * 2);
+        else if (goodsJobs)   // stage 15.4: the goods split
+        {
+            for (int k = 0; k < 6; k++) jobs.Add((Job.Baker, Bakery));
+            for (int k = 0; k < 30; k++) jobs.Add((Job.Farmer, farms[k % farms.Length]));
+            if (orchards.Length > 0) for (int k = 0; k < 4; k++) jobs.Add((Job.Orchardist, orchards[k % orchards.Length]));
+            if (cfg.Gatherers && huts.Length > 0) for (int k = 0; k < 8; k++) jobs.Add((Job.Gatherer, huts[k % huts.Length]));
+            for (int k = 0; k < 4; k++) jobs.Add((Job.Vendor, Market));
+            for (int k = 0; k < 14; k++) jobs.Add((Job.Smith, shops[k % shops.Length]));
+            for (int k = 0; k < 4; k++) jobs.Add((Job.Barkeep, Taverns[k % Taverns.Length]));
+            LivestockJobs(jobs, pastures, butcherShops);
+            CarterJobs(jobs, stables);   // 17.4
+        }
         else
         {
         for (int k = 0; k < 6; k++) jobs.Add((Job.Baker, Bakery));
@@ -316,7 +367,9 @@ public sealed partial class TownSim
         for (int k = 0; k < 4; k++) jobs.Add((Job.Vendor, Market));
         for (int k = 0; k < 30; k++) jobs.Add((Job.Smith, shops[k % shops.Length]));
         for (int k = 0; k < 4; k++) jobs.Add((Job.Barkeep, Taverns[k % Taverns.Length]));
+        LivestockJobs(jobs, pastures, butcherShops);
         }
+        CraftJobs(jobs, !cfg.BigTown);   // 18.7: craft jobs from the Smith share (Sim/Crafts.Place.cs)
         while (jobs.Count < cfg.People) jobs.Add((Job.None, -1));
         var order = jobs.OrderBy(_ => rng.Next()).ToArray(); // jobs are independent of brain size
 
@@ -352,6 +405,21 @@ public sealed partial class TownSim
         InitFamily();                             // stage 7.1: sexes from their own stream (Sim/Hooks.cs)
         if (cfg.NewJobs) InitJobs();              // stage 8.3
         InitProperty();
+        if (cfg.Goods) GoodsInit();               // stage 15.0 (Sim/Goods.cs)
+        if (cfg.ClosedMoney || cfg.Barter) MoneyInit();   // stage 16 (Sim/Hooks.cs)
+        if (cfg.Exchange) ExchangeInit();
+        if (cfg.LivingForest) ForestInit();      // stage 17
+        if (cfg.Livestock) LivestockInit();
+        if (cfg.Horses) HorsesInit();
+        if (cfg.Crafts) CraftsInit();            // stage 18 (Sim/Crafts.cs)
+    }
+
+    /// 17.3: 2 herders per pasture and 2 butchers per butcher shop, taken from the Smith share (same count of jobs).
+    static void LivestockJobs(List<(Job, int)> jobs, int[] pastures, int[] butcherShops)
+    {
+        void Take(Job j, int place) { int i = jobs.FindLastIndex(x => x.Item1 == Job.Smith); if (i >= 0) jobs[i] = (j, place); }
+        foreach (int p in pastures) { Take(Job.Herder, p); Take(Job.Herder, p); }
+        foreach (int b in butcherShops) { Take(Job.Butcher, b); Take(Job.Butcher, b); }
     }
 
     /// The memory of NPC `id` with `slots` trace slots, set up as every NPC of the town is (shared by the ctor and AddPerson).
@@ -416,18 +484,20 @@ public sealed partial class TownSim
     public string BName(int b) => b < 0 ? "-" : Map.Buildings[b].Name;
     public bool IsFoodShop(int b) => Array.IndexOf(FoodShops, b) >= 0;
     /// Stock cap of a food shop (Bakery, Market); 0 for anything else.
-    public double ShopMax(int b) => (uint)b >= (uint)Map.Buildings.Count ? 0 : _shopCap != null ? _shopCap[b] : Map.Buildings[b].Kind == BuildingKind.Bakery ? Cfg.BakeryMax : Map.Buildings[b].Kind == BuildingKind.Market ? Cfg.MarketMax : 0;
+    public double ShopMax(int b) => (uint)b >= (uint)Map.Buildings.Count ? 0 : _shopCap != null ? _shopCap[b] : Map.Buildings[b].Kind == BuildingKind.Bakery ? Cfg.BakeryMax : Map.Buildings[b].Kind == BuildingKind.Market ? Cfg.MarketMax : Map.Buildings[b].Kind == BuildingKind.Butcher ? Cfg.MarketMax / 2 : 0;
 
     (int start, int end) Shift(Job j) => j switch
     {
-        Job.Baker => (5, 13), Job.Farmer => (6, 14), Job.Barkeep => (16, 23), Job.None => (0, 0), _ => (8, 16),
+        Job.Baker => (5, 13), Job.Farmer or Job.Orchardist => (6, 14), Job.Gatherer => (7, 15), Job.Barkeep => (16, 23), Job.None => (0, 0), _ => (8, 16),
     };
 
     public bool AtWorkHours(Npc n)
     {
         var (s, e) = Shift(n.Job);
         int h = TownClock.Hour(Tick);
-        return n.Job != Job.None && h >= s && h < e;
+        bool at = n.Job != Job.None && h >= s && h < e;
+        if (at && (Cfg.RestDays || Cfg.Festivals)) OffWork(n, h, ref at);   // stage 19: Sunday, festival afternoons
+        return at;
     }
 
     public void Step()
@@ -452,12 +522,31 @@ public sealed partial class TownSim
             if (Cfg.Strangers || Cfg.Bandits) OutsidersDay();
             if (Cfg.Fires || Cfg.Floods) DisasterDay();
             if (Cfg.Vigilantes) VigilanteDay();
+            if (Cfg.Goods) GoodsDay();           // stage 15 (Sim/Hooks.cs)
+            if (Cfg.Goods && Cfg.Spoilage) SpoilageDay();
+            if (Cfg.Gatherers) GatherersDay();
+            if (Cfg.ClosedMoney || Cfg.Barter) MoneyDay();   // stage 16
+            if (Cfg.MarketPrices) PriceDay();
+            if (Cfg.LabourMarket) LabourDay();
+            if (Cfg.Exchange) ExchangeDay();
+            if (Cfg.LivingAnimals) WildDay();       // stage 17
+            if (Cfg.Livestock) LivestockDay();
+            if (Cfg.Horses) HorsesDay();
+            if (Cfg.Wear) WearDay();                // stage 18
+            if (Cfg.Crafts || Cfg.Mining) CraftsDay();
+            if (Cfg.Festivals) FestivalDay();       // stage 19
         }
         if (Tick % TownClock.TicksPerDay == 0)
             foreach (var n in People)
             {
                 if (!n.Alive) continue;
-                if (n.Job == Job.None) n.Money += Cfg.Pension;
+                bool due = true;
+                if (Cfg.Gatherers) PensionDue(n, ref due);   // stage 15.4: only the old and the sick
+                if (n.Job == Job.None && due)
+                {
+                    if (Cfg.ClosedMoney) PayPension(n);   // stage 16.1: from the treasury
+                    else n.Money += Cfg.Pension;
+                }
             }
         foreach (var n in People)
         {
@@ -467,11 +556,15 @@ public sealed partial class TownSim
         if (Cfg.MarketDay) MarketTick();         // stage 10.1: the merchant comes and goes, tops up the Market
         if (Cfg.Wildlife) StepWildlife();
         if (Cfg.Fires || Cfg.Floods) DisasterStep();   // stage 11.5: once per tick for the whole town
+        if (Cfg.Livestock) LivestockStep();      // stage 17.3: herds graze, wolves at the pastures
+        if (Cfg.Festivals) FestivalStep();       // stage 19.1: the plaza during a festival
+        if (Cfg.Goods) GoodsStep();              // stage 15.0: shop stock and goods agree
         // Overnight the grass recovers or gives way to trails; the way-finding fields follow.
         if (Tick % TownClock.TicksPerDay == 4 * 60)
         {
             bool changed = Cfg.Trails && Map.UpdateTrails();
             if (Cfg.RoadBuilding || Cfg.RoadDecay) RoadsNight(ref changed);   // stage 8b: paving and decay
+            if (Cfg.LivingForest) ForestNight(ref changed);                    // stage 17.1: trees grow, spread, stumps
             if (changed) Paths = new Paths(Map);
         }
     }
@@ -480,7 +573,7 @@ public sealed partial class TownSim
     {
         n.PrevX = n.X; n.PrevY = n.Y;
         bool asleep = n.Activity == Activity.Sleeping;
-        n.Hunger = Math.Min(100, n.Hunger + Cfg.HungerPerTick * (asleep ? 0.5 : 1) * (Cfg.Seasons ? HungerFactor() : 1) * (Cfg.BrainCost ? BrainCostFactor(n) : 1));
+        n.Hunger = Math.Min(100, n.Hunger + Cfg.HungerPerTick * (asleep ? 0.5 : 1) * (Cfg.Seasons ? HungerFactor() : 1) * (Cfg.BrainCost ? BrainCostFactor(n) : 1) * (Cfg.Wear ? ColdFactor(n) : 1));   // 18.1: the cold
         if (!IsTavern(n.Inside)) n.Social = Math.Min(100, n.Social + Cfg.SocialPerTick * (0.5 + n.P.E));
         n.Emo.Tick(Tick, n.Hunger, asleep);
         if (Cfg.EncodingAttention) n.Mem.AttentionBudget = AttentionOf(n);

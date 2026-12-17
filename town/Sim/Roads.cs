@@ -126,6 +126,7 @@ public sealed partial class TownSim
             {
                 if (Treasury < PaveCoins) break; // treasury empty: stop for the night
                 Treasury -= PaveCoins;
+                if (Cfg.ClosedMoney) ToYard(PaveCoins);   // stage 16.1: the Yard's till
             }
             Map.SetTile(index % w, index / w, Tile.Road);
             _paved[index] = true;

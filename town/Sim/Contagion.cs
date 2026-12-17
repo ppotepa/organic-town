@@ -71,7 +71,7 @@ public sealed partial class TownSim
 
     partial void ContagionStep(Npc n)
     {
-        if (Cfg.Doctor && n.Id == _doctor && n.Inside == n.Home && AtWorkHours(n)) { n.Money += Cfg.WagePerTick; n.Stats.WorkTicks++; }
+        if (Cfg.Doctor && n.Id == _doctor && n.Inside == n.Home && AtWorkHours(n)) { PayWageHour(n, Cfg.WagePerTick); n.Stats.WorkTicks++; }
         if (!_seeded && Tick >= Day + 8 * 60)
         {
             _seeded = true;
@@ -109,7 +109,7 @@ public sealed partial class TownSim
     void Contact(Npc o)
     {
         if (o.HState != HealthState.Susceptible || !o.Alive) return;
-        if (HealthRng.NextDouble() < Beta) Infect(o);
+        if (HealthRng.NextDouble() < Beta * (Cold(o) ? 1.5 : 1)) Infect(o);   // 18.1: the cold catch it more easily
     }
 
     /// One tick of being Sick: hunger rises faster, the doctor is visited, a remedy tried.

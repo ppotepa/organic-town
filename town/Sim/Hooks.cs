@@ -116,4 +116,102 @@ public sealed partial class TownSim
     partial void DisasterDay();
     partial void DisasterStep();
     partial void DisasterCues(Npc n, int hour, bool night, ref bool handled);
+
+    // ---- stage 15: goods from work (town/PLAN-14-20.md). Inventories and their API live in Sim/Goods.cs (lead, 15.0).
+    /// 15.1 (Sim/Recipes.cs): one tick of work at the workplace, instead of the old baker and farmer lines in Inside;
+    /// takes a recipe's inputs from the building's inventory and adds its output (Cfg.Goods).
+    partial void GoodsWork(Npc n, double workFactor);
+    /// 15.1/15.3: at the end of the constructor, after GoodsInit made the inventories: first stocks of the granaries,
+    /// farms' crops (CropOf), anything a recipe needs at the start (Cfg.Goods).
+    partial void RecipesInit();
+    /// 15.2 (Sim/Transport.cs): the decision to carry a load (end of a shift) or fetch one (start of a shift), called
+    /// early in Plan; arriving at the target with Goal.Deliver or Goal.Fetch (Cfg.Goods).
+    partial void GoodsCues(Npc n, int hour, bool night, ref bool handled);
+    partial void GoodsArrive(Npc n, int b, ref bool handled);
+    /// 15.2: once a day at midnight (Cfg.Goods); e.g. loads left hanging, counters of the day.
+    partial void TransportDay();
+    /// 15.4 (Sim/Gatherers.cs): once a day, jobless adults become gatherers; whether a jobless NPC gets the pension (Cfg.Gatherers).
+    partial void GatherersDay();
+    partial void PensionDue(Npc n, ref bool due);
+    /// 15.5 (Sim/Spoilage.cs): once a day at midnight, goods spoil (Cfg.Goods and Cfg.Spoilage). The winter reserve is
+    /// read through GranaryReserve (Sim/Goods.cs), which this packet fills in.
+    partial void SpoilageDay();
+    partial void ReserveOf(int granary, ref double reserve);
+
+    // ---- stage 16: money and markets (town/PLAN-14-20.md). Tills and money totals live in Sim/Money.cs (lead, 16.0).
+    /// 16.1 (Sim/Money.Flow.cs): the start (people's money, tills, treasury); an hour's wage from the workplace's till
+    /// (Inside, every working tick, instead of creating money); a sale's money into the shop's till (Shop); the pension
+    /// from the treasury; a delivery paid by the receiving building to the supplying one; owners' profits and the
+    /// treasury once a day. (Cfg.ClosedMoney; PayWage and MoneyDay also with Cfg.Barter.)
+    partial void MoneyInit();
+    partial void PayWage(Npc n, double workFactor);
+    partial void PaySale(Npc n, int b, int units, double price);
+    partial void PayPension(Npc n);
+    partial void PayDelivery(Npc carrier, int from, int to, Good g, double amount);
+    partial void MoneyDay();
+    /// 16.2 (Sim/Prices.cs): a shop's price now (Shop, may replace price); the day's demand and sales; prices and
+    /// wages once a day at midnight. (Cfg.MarketPrices)
+    partial void ShopPrice(Npc n, int b, ref double price);
+    partial void ShopDemand(int b, int wanted, int sold);
+    partial void PriceDay();
+    /// 16.3 (Sim/Memory.Price.cs): a price seen in a shop; a term in the choice of a shop. (Cfg.PriceMemory)
+    partial void SeePrice(Npc n, int b, double price);
+    partial void PriceTerm(Npc n, int shop, ref double score);
+    /// 16.4 (Sim/Labour.cs): hiring and firing once a day. (Cfg.LabourMarket)
+    partial void LabourDay();
+    /// 16.5 (Sim/Exchange.cs): the exchange's start and its day (merchants, outside prices, price index). (Cfg.Exchange)
+    partial void ExchangeInit();
+    partial void ExchangeDay();
+
+    // ---- stage 17: nature and transport (town/PLAN-14-20.md). Biomass lives in Sim/Nature.cs (lead, 17.0).
+    /// 17.1 (Sim/Forest.cs): the forest's biomass at the start; at 4:00 growth, spreading and stumps (set changed when a
+    /// tile changed, so Paths is rebuilt at night only). (Cfg.LivingForest)
+    partial void ForestInit();
+    partial void ForestNight(ref bool changed);
+    /// 17.2 (Sim/Wild.cs, Sim/Graze.cs): once a day for living wild populations (grass regrowth, births in season, counts).
+    /// Per-tick changes go into Wild.cs itself behind Cfg.LivingAnimals.
+    partial void WildDay();
+    /// 17.3 (Sim/Livestock.cs): herds on pastures as numbers (not Animal objects): the start, every tick (grazing,
+    /// wolves at the pastures), once a day (yields, births, slaughter). (Cfg.Livestock)
+    partial void LivestockInit();
+    partial void LivestockStep();
+    partial void LivestockDay();
+    /// 17.4 (Sim/Transport.Carts.cs): stables and horses at the start; hay and horses once a day. Riding a cart is a
+    /// second step in Walk (TownSim.Walk.cs), behind Cfg.Horses. (Cfg.Horses)
+    partial void HorsesInit();
+    partial void HorsesDay();
+    /// 17.4 (Sim/Transport.Carts.cs): a carter with a cart carries more (Transport.LoadMax). The second step of a rider
+    /// on a road is added by 17.4 in Sim/TownSim.Walk.cs itself.
+    partial void CartCapacity(Npc n, ref double max);
+    // 16.6 (Sim/Barter.cs): a world without coins (Cfg.Barter). Called in Plan after CraftCues and in Inside before the
+    // shop; BarterInit and BarterDay are called by 16.6 from MoneyInit and MoneyDay (Sim/Money.Flow.cs).
+    partial void BarterCues(Npc n, int hour, bool night, ref bool handled);
+    partial void BarterInside(Npc n, int b, ref bool handled);
+
+    // ---- stage 18: crafts (town/PLAN-14-20.md). The recipe engine, CraftOf and craft fetching live in Sim/Crafts.cs (lead, 18.0).
+    /// 18.7 (Sim/Crafts.Place.cs): which craft each workshop has (CraftOf); called first in CraftsInit. Craftsmen's jobs
+    /// are given in the constructor's job list (TownSim.cs, BigTown.cs) by the same packet.
+    partial void AssignCrafts();
+    /// 18.3, 18.4 (Sim/Crafts.Textiles.cs): weaver, tailor, tanner, shoemaker recipes. 18.5 (Sim/Crafts.Metal.cs): miner,
+    /// smith. 18.6 (Sim/Crafts.Brew.cs): brewer, potter. Each adds its recipes to the list (called in CraftsInit).
+    partial void TextileRecipes(List<CraftRecipe> list);
+    partial void MetalRecipes(List<CraftRecipe> list);
+    partial void BrewPotRecipes(List<CraftRecipe> list);
+    /// 18.5: once a day (minting silver, the smith's orders) (Cfg.Crafts or Cfg.Mining).
+    partial void MetalDay();
+    /// 18.1 (Sim/Wear.cs): clothes, shoes and tools wear out once a day; the decision to go and buy them (Cfg.Wear).
+    partial void WearDay();
+    /// 18.2 (Sim/Retail.cs): the choice of a shop for a good (sets Goal.BuyGoods and n.BuyGood) and the purchase on
+    /// arrival; called from CraftCues (Plan) and from Inside. (Cfg.Crafts)
+    partial void CraftCues(Npc n, int hour, bool night, ref bool handled);
+    partial void CraftShop(Npc n, int b, ref bool handled);
+
+    // ---- stage 19: festivals and common life (town/PLAN-14-20.md).
+    /// 19.0/19.1 (Sim/Festivals.cs): the day's festival (FestivalOn), the plaza every tick, going there, being there;
+    /// a day off or a festival afternoon (AtWorkHours asks OffWork). (Cfg.Festivals, Cfg.RestDays)
+    partial void FestivalDay();
+    partial void FestivalStep();
+    partial void FestivalCues(Npc n, int hour, bool night, ref bool handled);
+    partial void FestivalInside(Npc n, int b, ref bool handled);
+    partial void OffWork(Npc n, int hour, ref bool atWork);
 }

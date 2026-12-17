@@ -6,6 +6,20 @@ public sealed partial class TownSim
     {
         int b = n.Inside;
         bool entered = n.JustEntered; n.JustEntered = false;
+        if (Cfg.Goods && (n.Goal == Goal.Deliver || n.Goal == Goal.Fetch))   // stage 15.2: hand over or pick up a load
+        {
+            bool handled = false;
+            GoodsArrive(n, b, ref handled);
+            if (handled) return;
+        }
+        if ((Cfg.Crafts || Cfg.Wear) && n.Goal == Goal.BuyGoods && b == n.GoalBuilding)   // stage 18.2: buying clothes, shoes, tools ...
+        {
+            bool handled = false;
+            CraftShop(n, b, ref handled);
+            if (handled) return;
+        }
+        if (Cfg.Barter) { bool handled = false; BarterInside(n, b, ref handled); if (handled) return; }   // stage 16.6: trading in kind
+        if (Cfg.Festivals && n.Goal == Goal.Festival) { bool handled = false; FestivalInside(n, b, ref handled); if (handled) return; }   // stage 19
         if (b == n.Home)
         {
             if (n.Hunger >= Cfg.HungryAt && n.Pantry > 0)
@@ -32,13 +46,22 @@ public sealed partial class TownSim
             n.Activity = Activity.Working;
             double wf = Cfg.Illness ? WorkFactor(n) : 1;   // a sick NPC works less (stage 2.3)
             n.Stats.WorkTicks++;
-            n.Money += Cfg.WagePerTick * wf;
+            if (Cfg.ClosedMoney || Cfg.Barter) PayWage(n, wf);   // stage 16.1: from the workplace's till (or in kind)
+            else n.Money += Cfg.WagePerTick * wf;
             if (Cfg.Skills) SkillWork(n, ref wf);          // stage 8.4: practice raises output (not the wage)
+            if (Cfg.LabourMarket) wf *= WorkStartFactor(n); // stage 16.4: a newcomer works at half output for 2 days
+            if (Cfg.Wear) ToolWork(n, ref wf);             // stage 18.1: a tool raises output (not the wage)
+            if (Cfg.RestDays) wf *= SaturdayBake(n, Tick);  // stage 19.2: more bread on Saturday for Sunday
             if (Cfg.NewJobs) MaterialsWork(n, wf);         // stage 8.3
             if (Cfg.Construction) ConstructionWork(n, wf); // stage 8.2
             n.Emo.V += 0.0006 * (n.P.C - 0.35); // the diligent like working, the careless do not
-            if (n.Job == Job.Baker) { int sb = Cfg.BigTown ? n.Work : Bakery; Stock[sb] = Math.Min(ShopMax(sb), Stock[sb] + Cfg.BreadPerBakerTick * wf); }
-            if (n.Job == Job.Farmer) { int sm = Cfg.BigTown ? MarketForFarmer(n) : Market; Stock[sm] = Math.Min(ShopMax(sm), Stock[sm] + Cfg.ProducePerFarmerTick * wf * (Cfg.Seasons ? ProduceFactor() : 1)); }
+            if (Cfg.Crafts) CraftWork(n, wf);      // stage 18: craft recipes (Sim/Crafts.cs)
+            if (Cfg.Goods) GoodsWork(n, wf);       // stage 15.1: recipes (Sim/Recipes.cs) instead of the two lines below
+            else
+            {
+                if (n.Job == Job.Baker) { int sb = Cfg.BigTown ? n.Work : Bakery; Stock[sb] = Math.Min(ShopMax(sb), Stock[sb] + Cfg.BreadPerBakerTick * wf); }
+                if (n.Job == Job.Farmer) { int sm = Cfg.BigTown ? MarketForFarmer(n) : Market; Stock[sm] = Math.Min(ShopMax(sm), Stock[sm] + Cfg.ProducePerFarmerTick * wf * (Cfg.Seasons ? ProduceFactor() : 1)); }
+            }
         }
         // Try to buy on arrival, and again every half hour while waiting inside (e.g. a hungry baker).
         if (IsFoodShop(b) && n.Goal == Goal.Buy && (entered || Tick >= n.NextShopTry)) Shop(n, b);
@@ -51,10 +74,13 @@ public sealed partial class TownSim
     {
         n.Activity = Activity.Shopping;
         bool has = Stock[b] >= 1;
-        int want = Math.Min(Cfg.BuyAmount, Cfg.PantryMax - n.Pantry);
+        int want = Math.Min(Cfg.BuyAmount, (Cfg.Crafts ? PantryCap(n) : Cfg.PantryMax) - n.Pantry);   // 18.6: a pot holds 3 more
         double price = Cfg.DynamicPrices ? PriceAt(b) : Cfg.Price;   // stage 5.1
         if (Cfg.MarketDay) price *= MerchantFactor(b);               // stage 10.1: the travelling merchant sells cheaper
+        if (Cfg.MarketPrices) ShopPrice(n, b, ref price);            // stage 16.2: the shop's price from supply and demand
         int can = Math.Min(want, Math.Min((int)Stock[b], (int)(n.Money / price)));
+        if (Cfg.MarketPrices) ShopDemand(b, want, can);              // stage 16.2: what was wanted and what was sold
+        if (Cfg.PriceMemory) SeePrice(n, b, price);                  // stage 16.3: a Price memo
         // Appraisal: how good was this, against what I expected? (prediction error on "has goods")
         double expected = n.Mem.BeliefFor(b)?.Result ?? 0.5;
         double surprise = (has ? 1 : 0) - expected;
@@ -67,6 +93,7 @@ public sealed partial class TownSim
         if (can > 0)
         {
             Stock[b] -= can; n.Money -= can * price; n.Pantry += can; n.Stats.Purchases++;
+            if (Cfg.ClosedMoney) PaySale(n, b, can, price);          // stage 16.1: the money goes into the shop's till
             if (Cfg.MarketDay) MarketBought(n, b, can);              // stage 10.1
             n.AddEvent(new NpcEvent(Tick, EventKind.Bought, $"bought {can} at {BName(b)} ({Stock[b]:F0} left)", -1, b));
             Set(n, Goal.Home, n.Home);

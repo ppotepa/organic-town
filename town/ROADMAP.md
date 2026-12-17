@@ -61,6 +61,13 @@ Checks for every packet: `dotnet run -c Release -- hash 3 1` (unchanged when the
 | 11 | 11.1-11.7 | Health and the outside world: contagion, doctor, false remedies, alcohol, nightmares, strangers and traders, bandits, fires, floods; `health-check` | done: Z1-Z6 fail (Z2 the other way: forgetting protects); switches off by default |
 | 12 | 12.1-12.3 | Integration: pairs of all switches, defaults, long evolution run, animals again | done: A1-A4 fail; whole-stage pairs: Contagion cascades with the organic town and with graves; defaults unchanged |
 | 13 | 13.0-13.13 | The window and the big town: a recognisable cemetery and church, a look for every kind of building, readable labels; `BigTown` (256 x 160, three districts, 400 people), camera at 12 px a tile; night, seasons, gardens, people by job; `big-town-check` | done: B2, B4 hold; B1 (+3.51 pp hunger) and B3 fail; the window starts with the big town |
+| 14 | 14.0-14.4 | Everything that exists turned on (`Preset=Full`) in the big town, the town kept healthy, indicators in the window; plan in [PLAN-14-20.md](PLAN-14-20.md) | planned |
+| 15 | 15.0-15.7 | Goods from work: inventories, one-step recipes, granary, orchards, gatherers, transport, spoilage, everyone works | planned |
+| 16 | 16.0-16.8 | Money in a closed loop, prices from supply and demand, price memory, labour market, exchange and speculation, barter world | planned |
+| 17 | 17.0-17.7 | Nature and transport: a forest that grows and is cut, living animal populations, livestock, horses and carts | planned |
+| 18 | 18.0-18.9 | Crafts: smithy, weaver, tailor, tanner, shoemaker, potter, brewery, mine; wear of clothes, shoes, tools; weapons as numbers | planned |
+| 19 | 19.0-19.4 | Festivals, rest days, weddings | planned |
+| 20 | — | Later: weather, multi-level chains (mill, sawmill, smelter), trade with other towns | planned |
 
 ## Decisions and notes
 

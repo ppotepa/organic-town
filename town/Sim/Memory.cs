@@ -12,7 +12,8 @@ namespace Town.Sim;
 /// From = its key (a time bin, a house ...), Value = what it says, Count = how many memos it summarises.
 /// Remedy (stage 11.1): a belief about a cure. Subject = remedy id, Value = how much it is believed to help (0-1),
 /// Source = the teller (−1 = tried it myself), Count = times retold (drift).
-public enum MemoKind : byte { Place, Stock, Person, Route, Animal, Rule, Outcome, Promise, Story, Incident, Category, Remedy }
+/// Price (stage 16.3): a price seen or paid. Subject = building * GoodCount + good, Value = the price, Source as Stock.
+public enum MemoKind : byte { Place, Stock, Person, Route, Animal, Rule, Outcome, Promise, Story, Incident, Category, Remedy, Price }
 
 /// <summary>One memory trace of an NPC.</summary>
 public struct Memo
@@ -88,6 +89,7 @@ public sealed partial class Memory
 
     readonly int[] _placeSlot, _personSlot;
     readonly Dictionary<int, int> _animalSlot = new();       // animal id -> slot (Animal: Subject = animal, From = last tile)
+    readonly Dictionary<int, int> _priceSlot = new();        // (shop, seen/told) -> slot (Price, stage 16.3)
     readonly Dictionary<int, int> _ruleSlot = new();         // (shop, time-of-day bin) -> slot (Rule)
     readonly Dictionary<long, int> _routeSlot = new();     // (from, to) -> slot
     readonly Dictionary<int, int[]> _routeTiles = new();   // slot -> tile indices (y * width + x), door to door
@@ -138,6 +140,7 @@ public sealed partial class Memory
             MemoKind.Place => _placeSlot[m.Subject],
             MemoKind.Person => _personSlot[m.Subject],
             MemoKind.Animal => AnimalSlot(m.Subject),
+            MemoKind.Price => _priceSlot.GetValueOrDefault(PriceKey(m), -1),
             _ => -1,
         };
         if (slot >= 0)
@@ -155,6 +158,7 @@ public sealed partial class Memory
         if (m.Kind == MemoKind.Place) _placeSlot[m.Subject] = slot;
         else if (m.Kind == MemoKind.Person) _personSlot[m.Subject] = slot;
         else if (m.Kind == MemoKind.Animal) _animalSlot[m.Subject] = slot;
+        else if (m.Kind == MemoKind.Price) _priceSlot[PriceKey(m)] = slot;
     }
 
     /// A free slot, or the weakest unpinned trace overwritten (forgetting). −1 if everything is pinned.
@@ -215,6 +219,7 @@ public sealed partial class Memory
                 case MemoKind.Place: _placeSlot[moved.Subject] = slot; break;
                 case MemoKind.Person: _personSlot[moved.Subject] = slot; break;
                 case MemoKind.Animal: _animalSlot[moved.Subject] = slot; break;
+                case MemoKind.Price: _priceSlot[PriceKey(moved)] = slot; break;
                 case MemoKind.Rule: _ruleSlot[moved.Subject * 16 + moved.From] = slot; break;
                 case MemoKind.Route: _routeSlot[RouteKey(moved.From, moved.Subject)] = slot; if (movedTiles is not null) _routeTiles[slot] = movedTiles; break;
             }
@@ -228,6 +233,7 @@ public sealed partial class Memory
         if (m.Kind == MemoKind.Place && _placeSlot[m.Subject] == slot) _placeSlot[m.Subject] = -1;
         if (m.Kind == MemoKind.Person && _personSlot[m.Subject] == slot) _personSlot[m.Subject] = -1;
         if (m.Kind == MemoKind.Animal && AnimalSlot(m.Subject) == slot) _animalSlot.Remove(m.Subject);
+        if (m.Kind == MemoKind.Price && _priceSlot.GetValueOrDefault(PriceKey(m), -1) == slot) _priceSlot.Remove(PriceKey(m));
         if (m.Kind == MemoKind.Rule && _ruleSlot.GetValueOrDefault(m.Subject * 16 + m.From, -1) == slot) _ruleSlot.Remove(m.Subject * 16 + m.From);
         if (m.Kind == MemoKind.Route)
         {

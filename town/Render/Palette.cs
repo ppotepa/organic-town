@@ -62,6 +62,8 @@ public static class Palette
         BuildingKind.Bank => new Color(60, 100, 70, 255),
         BuildingKind.Guardhouse => new Color(50, 70, 140, 255),
         BuildingKind.Yard => new Color(110, 85, 55, 255),
+        BuildingKind.Granary => new Color(175, 140, 80, 255),
+        BuildingKind.ForagerHut => new Color(95, 120, 70, 255),
         _ => new Color(120, 120, 120, 255),
     };
 

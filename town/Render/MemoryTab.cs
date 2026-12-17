@@ -7,11 +7,12 @@ namespace Town.Render;
 public sealed class MemoryTab
 {
     const int Row = 15;
-    const int Kinds = 12;                                             // by MemoKind: Place, Stock, Person, Route, Animal, Rule, Outcome, Promise, Story, Incident, Category, Remedy
-    readonly bool[] _show = { true, true, true, true, true, true, true, true, true, true, true, true };
-    static readonly string[] KindNames = { "Places", "Stock", "People", "Routes", "Animals", "Rules", "Outcomes", "Promises", "Stories", "Incidents", "Categories", "Remedies" };
-    static readonly string[] ButtonNames = { "Place", "Stock", "Ppl", "Route", "Anim", "Rule", "Out", "Prom", "Story", "Inc", "Cat", "Cure" };
-    static readonly string[] Tags = { "Pl", "St", "Pe", "Rt", "An", "Ru", "Ou", "Pr", "Lg", "In", "Ca", "Re" };   // Lg: legend (story)
+    const int Kinds = 13;                                             // by MemoKind: Place, Stock, Person, Route, Animal, Rule, Outcome, Promise, Story, Incident, Category, Remedy, Price
+    const int PerRow = 7;
+    readonly bool[] _show = { true, true, true, true, true, true, true, true, true, true, true, true, true };
+    static readonly string[] KindNames = { "Places", "Stock", "People", "Routes", "Animals", "Rules", "Outcomes", "Promises", "Stories", "Incidents", "Categories", "Remedies", "Prices" };
+    static readonly string[] ButtonNames = { "Place", "Stock", "Ppl", "Route", "Anim", "Rule", "Out", "Prom", "Story", "Inc", "Cat", "Cure", "Price" };
+    static readonly string[] Tags = { "Pl", "St", "Pe", "Rt", "An", "Ru", "Ou", "Pr", "Lg", "In", "Ca", "Re", "$" };   // Lg: legend (story)
     readonly Scroller _scroll = new();
     readonly int[] _counts = new int[Kinds];
 
@@ -21,19 +22,20 @@ public sealed class MemoryTab
         var m = c.Npc.Mem; var sim = c.Sim;
         var counts = _counts; Array.Clear(counts);
         for (int i = 0; i < m.Count; i++) counts[(int)m.Items[i].Kind]++;
+        int bw = (w - 72) / PerRow;
         for (int k = 0; k < Kinds; k++)
         {
-            // Nine buttons of 32 px: the name on the first line and the count below it, both centred.
-            var rect = new Rectangle(x + k * 26, y, 24, 20);
+            // Two rows of buttons (packet 14.3; seven a row since the Price kind of 16.3): the name on the first line and the count below it, both centred.
+            var rect = new Rectangle(x + (k % PerRow) * (bw + 2), y + (k / PerRow) * 24, bw, 22);
             bool clicked = Ui.Button(rect, "", _show[k], 8);
             Color ink = _show[k] ? Color.White : Palette.Text;
             string name = ButtonNames[k], count = counts[k].ToString();
-            Ui.Text(name, (int)(rect.X + (rect.Width - Raylib.MeasureText(name, 8)) / 2), (int)rect.Y + 2, 8, ink);
-            Ui.Text(count, (int)(rect.X + (rect.Width - Raylib.MeasureText(count, 8)) / 2), (int)rect.Y + 11, 8, ink);
+            Ui.Text(name, (int)(rect.X + (rect.Width - Raylib.MeasureText(name, 8)) / 2), (int)rect.Y + 3, 8, ink);
+            Ui.Text(count, (int)(rect.X + (rect.Width - Raylib.MeasureText(count, 8)) / 2), (int)rect.Y + 12, 8, ink);
             if (clicked) _show[k] = !_show[k];
         }
-        if (Ui.Button(new Rectangle(x + 306, y, w - 306, 20), "K: rt", c.ShowRoutes, 11)) c.ShowRoutes = !c.ShowRoutes;
-        y += 26;
+        if (Ui.Button(new Rectangle(x + PerRow * (bw + 2), y, w - PerRow * (bw + 2), 46), "K: rt", c.ShowRoutes, 11)) c.ShowRoutes = !c.ShowRoutes;
+        y += 52;
         Ui.Text("subject", x + 22, y, 10, Palette.Dim);
         Ui.Text("value", x + 100, y, 10, Palette.Dim); Ui.Text("observed", x + 172, y, 10, Palette.Dim);
         Ui.Text("source", x + 226, y, 10, Palette.Dim);

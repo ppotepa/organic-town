@@ -54,7 +54,7 @@ public sealed partial class TownSim
         bool near = n.Inside >= 0 ? t.Inside == n.Inside
                                    : t.Inside < 0 && Math.Abs(t.X - n.X) <= 2 && Math.Abs(t.Y - n.Y) <= 2;
         if (!near) return;
-        if (_fightRng.NextDouble() >= 0.02 * (1 - n.P.A)) return;
+        if (_fightRng.NextDouble() >= 0.02 * (1 - n.P.A) * (InFestivalCrowd(n) && n.Intox > 0.3 ? 1.5 : 1)) return;   // 19.1
         Fight(n, t);
     }
 

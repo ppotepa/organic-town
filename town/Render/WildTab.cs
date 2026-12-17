@@ -21,7 +21,11 @@ public sealed class WildTab
 
     public string DescribePublic(Animal a) => Describe(a);
 
-    public void Draw(PanelContext c, int y)
+    /// <summary>The animal list's rectangle as last drawn (the panel does not scroll while the mouse is over it).</summary>
+    public Rectangle ListView { get; private set; }
+
+    /// <summary>Draws the tab and returns the y below its last line (the panel uses it to scroll).</summary>
+    public int Draw(PanelContext c, int y)
     {
         int x = c.X, w = c.W; var sim = c.Sim;
         if (c.SelAnimal < 0 || c.SelAnimal >= sim.Animals.Count)
@@ -33,7 +37,8 @@ public sealed class WildTab
 
         y = AnimalList(c, y + 4);
         y = Hunts(c, y + 6);
-        Deaths(c, y + 6);
+        y = Deaths(c, y + 6);
+        return Nature(c, y + 8);
     }
 
     int Detail(PanelContext c, Animal a, int y)
@@ -79,6 +84,7 @@ public sealed class WildTab
         foreach (var a in sim.Animals) if (!a.Dead) alive++;
         Ui.Text($"Animals alive {alive} of {sim.Animals.Count}   (click: select)", x, y, 12, Palette.Text); y += 16;
         var view = new Rectangle(x, y, w, 8 * 13);
+        ListView = view;
         _list.Handle(view, alive * 13);
         Raylib.BeginScissorMode((int)view.X, (int)view.Y, (int)view.Width, (int)view.Height);
         int row = 0;
@@ -127,7 +133,7 @@ public sealed class WildTab
         return y;
     }
 
-    void Deaths(PanelContext c, int y)
+    int Deaths(PanelContext c, int y)
     {
         int x = c.X; var sim = c.Sim;
         Ui.Text($"Animal deaths: {sim.AnimalDeaths.Count}", x, y, 12, Palette.Text); y += 16;
@@ -137,5 +143,87 @@ public sealed class WildTab
             Ui.Text($"{Ui.When(d.Died)}  {d.Species}, lived {(d.Died - d.Born) / 60}h: {d.Cause}", x, y, 10, Palette.Dim);
             y += 12;
         }
+        return y;
+    }
+
+    // ---- packet 17.6: the living nature (each part only with its own switch)
+    static readonly string[] SpeciesNames = { "deer", "boar", "wolf" }, CauseNames = { "hunger", "hunted", "wolves", "age" }, StockNames = { "sheep", "cows", "pigs", "hens" };
+    int _forestTiles, _forestHour = -1;
+
+    int Nature(PanelContext c, int y)
+    {
+        int x = c.X, w = c.W; var sim = c.Sim; var cfg = sim.Cfg;
+        if (cfg.LivingAnimals) y = Population(sim, x, y, w);
+        if (cfg.LivingForest) y = Forest(sim, x, y, w);
+        if (cfg.Livestock) y = Herds(sim, x, y, w);
+        return y;
+    }
+
+    static int Population(TownSim sim, int x, int y, int w)
+    {
+        Ui.Text("Wild population, last 24 days", x, y, 12, Palette.Text); y += 16;
+        var hist = sim.WildHistory;
+        int ch = 56, n = hist.Count;
+        Raylib.DrawRectangle(x, y, w, ch, new Color(30, 36, 52, 255));
+        int hi = 1;
+        for (int i = 0; i < n; i++) for (int s = 0; s < 3; s++) hi = Math.Max(hi, hist[i][s]);
+        if (n >= 2)
+            for (int s = 0; s < 3; s++)
+                for (int i = 1; i < n; i++)
+                {
+                    int x0 = x + 3 + (i - 1) * (w - 6) / 23, x1 = x + 3 + i * (w - 6) / 23;
+                    int y0 = y + ch - 3 - hist[i - 1][s] * (ch - 6) / hi, y1 = y + ch - 3 - hist[i][s] * (ch - 6) / hi;
+                    Raylib.DrawLine(x0, y0, x1, y1, Palette.OfSpecies((Species)s));
+                }
+        else Ui.Text("one point a game day", x + 4, y + 20, 10, Palette.Dim);
+        Ui.Text($"{hi}", x + w - 24, y + 1, 9, Palette.Dim);
+        y += ch + 4;
+        string[] heads = { "alive", "born", "back", "hunger", "hunted", "wolves", "age" };
+        for (int i = 0; i < heads.Length; i++) Ui.Text(heads[i], x + 52 + i * (w - 52) / 7, y, 10, Palette.Dim);
+        y += 12;
+        for (int s = 0; s < 3; s++)
+        {
+            Raylib.DrawCircle(x + 5, y + 6, 4, Palette.OfSpecies((Species)s));
+            Ui.Text(SpeciesNames[s], x + 14, y, 11, Palette.Text);
+            int[] vals = { sim.WildAlive((Species)s), sim.WildBorn[s], sim.WildReturned[s], sim.WildDied[s][0], sim.WildDied[s][1], sim.WildDied[s][2], sim.WildDied[s][3] };
+            for (int i = 0; i < vals.Length; i++) Ui.Text($"{vals[i]}", x + 52 + i * (w - 52) / 7, y, 11, Palette.Dim);
+            y += 13;
+        }
+        Ui.Text($"mean grass {sim.GrassMean * 100:0}%", x, y + 2, 11, Palette.Dim);
+        return y + 20;
+    }
+
+    int Forest(TownSim sim, int x, int y, int w)
+    {
+        int hour = sim.Tick / 60;
+        if (hour != _forestHour) { _forestHour = hour; _forestTiles = sim.ForestTiles; }   // a pass over the map: once an hour
+        Ui.Text("Forest", x, y, 12, Palette.Text); y += 16;
+        int start = Math.Max(1, sim.ForestStart);
+        Ui.Bar(x + 4, y + 1, w - 120, 10, Math.Min(1.0, _forestTiles / (double)start), _forestTiles >= 0.6 * start ? Palette.Good : Palette.Bad);
+        Ui.Text($"{_forestTiles} of {sim.ForestStart} tiles", x + w - 110, y, 11, Palette.Text); y += 14;
+        Ui.Text($"trees felled {sim.TreesFelled}   stumps {sim.Stumps.Count}   seedlings last night {sim.SeedlingsTonight}", x + 4, y, 11, Palette.Dim);
+        return y + 20;
+    }
+
+    static int Herds(TownSim sim, int x, int y, int w)
+    {
+        Ui.Text("Herds", x, y, 12, Palette.Text); y += 16;
+        string[] heads = { "sheep", "cows", "pigs", "hens", "grass" };
+        for (int i = 0; i < heads.Length; i++) Ui.Text(heads[i], x + 100 + i * (w - 100) / 5, y, 10, Palette.Dim);
+        y += 12;
+        foreach (var h in sim.Herds)
+        {
+            Ui.Text(sim.BName(h.Building), x, y, 11, Palette.Dim);
+            for (int k = 0; k < 4; k++) Ui.Text($"{h.N[k]}", x + 100 + k * (w - 100) / 5, y, 11, Palette.Text);
+            Ui.Bar(x + 100 + 4 * (w - 100) / 5, y + 2, (w - 100) / 5 - 6, 8, h.Grass, h.Grass < 0.2 ? Palette.Bad : Palette.Good);
+            y += 13;
+        }
+        var parts = new List<string>();
+        for (int k = 0; k < 4; k++)
+            if (sim.LivestockBorn[k] + sim.LivestockLost[k] + sim.LivestockSlaughtered[k] > 0)
+                parts.Add($"{StockNames[k]}: born {sim.LivestockBorn[k]}, lost {sim.LivestockLost[k]}, slaughtered {sim.LivestockSlaughtered[k]}");
+        parts.Add($"milk {sim.MilkMade:0}  eggs {sim.EggsMade:0}  wool {sim.WoolMade:0}");
+        foreach (var p in parts) { Ui.Text(p, x + 4, y, 11, Palette.Dim); y += 14; }
+        return y + 8;
     }
 }

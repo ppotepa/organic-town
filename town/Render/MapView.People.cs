@@ -23,6 +23,8 @@ public sealed partial class MapView
         Job.Quarrier => new Color(150, 160, 170, 255),  // stone grey-blue
         Job.Teacher => new Color(200, 70, 130, 255),    // magenta
         Job.Banker => new Color(200, 170, 60, 255),     // mustard
+        Job.Gatherer => new Color(128, 128, 40, 255),   // olive
+        Job.Orchardist => new Color(215, 90, 100, 255), // pinkish red
         _ => default,
     };
 
@@ -83,6 +85,7 @@ public sealed partial class MapView
     void CarriedItems(TownSim sim, Npc n, Vector2 p, float r)
     {
         float k = Math.Max(1f, r / 4f);
+        if (sim.Cfg.Goods && n.CarryAmount > 0) DrawSack(n, p, r);
         if (CarriesLoaf(sim, n))
         {
             var lp = new Vector2(p.X + r + 2, p.Y + r * 0.4f);

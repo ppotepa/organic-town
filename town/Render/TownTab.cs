@@ -6,6 +6,9 @@ namespace Town.Render;
 /// <summary>Town: shop stocks, activity counts and the most recent conversations.</summary>
 public sealed class TownTab
 {
+    readonly MarketView _market = new();
+    /// <summary>Once a frame, whatever tab is open: the price level history of the Market section.</summary>
+    public void Sample(TownSim sim) => _market.Sample(sim);
     readonly int[] _counts = new int[Enum.GetValues<Activity>().Length];
     static readonly string[] Names = { "walking", "sleeping", "resting", "working", "eating", "shopping", "socialising", "hunting", "fleeing" };
     const int RecentWindow = 30;
@@ -16,9 +19,12 @@ public sealed class TownTab
         int x = c.X, w = c.W;
         var sim = c.Sim;
         Ui.Text(TownClock.Format(sim.Tick), x, y, 20, Palette.Gold); y += 28;
-        Stock(sim, "Bakery", sim.Bakery, sim.Cfg.BakeryMax, x, y, w); y += 16;
-        Stock(sim, "Market", sim.Market, sim.Cfg.MarketMax, x, y, w); y += 16;
-        Ui.Text($"{sim.Occupants(sim.Tavern).Count} in the tavern", x, y, 12, Palette.Dim); y += 22;
+        y = IndicatorStrip(sim, x, y, w);
+        y = Shops(sim, x, y, w);
+        if (sim.Cfg.Goods && sim.Inv != null) y = Goods(sim, x, y, w);
+        if (MarketView.Shown(sim)) y = _market.Draw(sim, x, y, w);   // packet 16.7 (Render/MarketView.cs)
+        if (CraftsView.Shown(sim)) y = CraftsView.Draw(sim, x, y, w);   // packet 18.8 (Render/CraftsView.cs)
+        if (sim.Cfg.Festivals) y = Festival(sim, x, y, w);            // packet 19.3
 
         Array.Clear(_counts);
         int living = 0;
@@ -71,10 +77,6 @@ public sealed class TownTab
         }
         y += 6;
         var cfg = sim.Cfg;
-        if (cfg.DynamicPrices)
-        {
-            Ui.Text($"prices: Bakery {sim.PriceAt(sim.Bakery):0.0}  Market {sim.PriceAt(sim.Market):0.0}", x, y, 12, Palette.Text); y += 17;
-        }
         if (cfg.Board)
         {
             Ui.Text(sim.Leader >= 0 ? $"leader: {sim.People[sim.Leader].Name} (reputation {sim.Reputation(sim.Leader):0.0})" : "no leader yet", x, y, 12, Palette.Gold); y += 17;
@@ -101,6 +103,131 @@ public sealed class TownTab
         y = HealthBlock(sim, x, y, w);
         y = Outside(sim, x, y, w);
         return Economy(sim, x, y, w);
+    }
+
+    // Packet 19.3: today's festival with attendance, or the next one (from the same calendar as Sim/Festivals.cs; weddings
+    // follow a new couple and cannot be foretold). Counts and neutral words only.
+    static int Festival(TownSim sim, int x, int y, int w)
+    {
+        Ui.Text("Festival", x, y, 12, Palette.Text); y += 16;
+        int going = 0;
+        foreach (var n in sim.People) if (n.Alive && n.Goal == Goal.Festival) going++;
+        if (sim.FestivalToday != FestivalKind.None)
+        {
+            int h = TownClock.Hour(sim.Tick);
+            string when = h < 12 ? "from 12:00" : h < 22 ? "on now" : "over";
+            Ui.Text($"{sim.FestivalName}: {when}, {sim.FestivalAttendance} decided to come, {going} going or there", x + 4, y, 11, Palette.Gold); y += 15;
+            Ui.Text($"at {sim.FestivalVenues.Count} market square(s), 12:00 to 22:00, archery at 15:00", x + 4, y, 11, Palette.Dim); y += 15;
+        }
+        else
+        {
+            string next = "none in the next 12 days";
+            int dps = Math.Max(1, sim.Cfg.DaysPerSeason), day = sim.Tick / TownClock.TicksPerDay;
+            for (int d = 0; d < 12; d++)
+            {
+                int dd = day + d, dy = dd % (4 * dps), wd = TownClock.Weekday(sim.Tick + d * TownClock.TicksPerDay);
+                string? name = sim.Cfg.Seasons && dy == 3 * dps - 1 ? "Harvest festival" : sim.Cfg.Seasons && dy == 1 ? "Patron's day"
+                    : wd == TownSim.MarketWeekday && dd / 7 % 2 == 1 ? "Fair" : null;
+                if (name is null || (d == 0 && TownClock.Hour(sim.Tick) >= 22)) continue;
+                next = d == 0 ? $"{name} today" : $"{name} on day {dd + 1} ({TownClock.WeekdayNames[wd]})"; break;
+            }
+            Ui.Text($"next: {next}", x + 4, y, 11, Palette.Dim); y += 15;
+        }
+        Ui.Text($"held {sim.FestivalsHeld}   archery contests {sim.ContestsHeld}   talks {sim.FestivalTalks}", x + 4, y, 11, Palette.Dim);
+        return y + 20;
+    }
+
+    // Packet 14.3: the indicators of the town in a few compact lines (computed on demand, read-only).
+    static int IndicatorStrip(TownSim sim, int x, int y, int w)
+    {
+        var d = sim.ComputeIndicators();
+        string gini = double.IsNaN(d.Gini) ? "n/a" : d.Gini.ToString("0.00");
+        string[] lines =
+        {
+            $"people {d.Residents} (children {d.Children}, strangers {d.StrangersHere})  born {d.BirthsToday} died {d.DeathsToday} today",
+            $"unemployment {d.UnemploymentPct:0.0}% ({d.Jobless}/{d.Adults})  hungry {d.Hungry}  sick {d.Sick}",
+            $"crimes today {d.CrimesToday}   in jail {d.Jailed}   money {d.Money:0}  Gini {gini}",
+        };
+        Raylib.DrawRectangle(x - 4, y - 2, w + 8, lines.Length * 15 + 4, new Color(30, 36, 52, 255));
+        foreach (var l in lines) { Ui.Text(l, x, y, 11, Palette.Text); y += 15; }
+        return y + 6;
+    }
+
+    // Packet 14.3: every food shop (name, stock / its own maximum, price with DynamicPrices) and every tavern (guests now),
+    // in 11 px rows; a shop name is cut so that the row fits the panel with seven or more shops.
+    static int Shops(TownSim sim, int x, int y, int w)
+    {
+        bool prices = sim.Cfg.DynamicPrices;
+        int priceW = prices ? 34 : 0, nameW = 92, countW = 60;
+        foreach (int b in sim.FoodShops)
+        {
+            double s = sim.Stock[b], max = sim.ShopMax(b);
+            string name = sim.BName(b);
+            Ui.Text(name, x, y, 11, Palette.Dim);
+            int bx = x + nameW, bw = Math.Max(20, w - nameW - countW - priceW - 6);
+            Ui.Bar(bx, y + 1, bw, 10, max > 0 ? s / max : 0, s < 3 ? Palette.Bad : Palette.Good);
+            Ui.Text($"{s:0}/{max:0}", bx + bw + 4, y, 11, Palette.Text);
+            if (prices) Ui.Text($"{sim.PriceAt(b):0.0}", x + w - priceW + 4, y, 11, Palette.Gold);
+            y += 14;
+        }
+        var parts = new List<string>();
+        foreach (int t in sim.Taverns) parts.Add($"{sim.BName(t)} {sim.Occupants(t).Count}");
+        string line = "guests: ";
+        foreach (var p in parts)
+        {
+            string next = line.Length == 8 ? line + p : line + "  " + p;
+            if (line.Length > 8 && Raylib.MeasureText(next, 11) > w) { Ui.Text(line, x, y, 11, Palette.Dim); y += 14; next = p; }
+            line = next;
+        }
+        Ui.Text(line, x, y, 11, Palette.Dim);
+        return y + 20;
+    }
+
+    // Packet 15.6: goods of the town, one 11 px line per good that exists anywhere, and the days of food in store.
+    // Yesterday's sales are kept by the viewer: the largest SoldToday seen during the previous day.
+    long _soldDay = -1;
+    readonly double[] _soldSeen = new double[TownSim.GoodCount], _soldPrev = new double[TownSim.GoodCount];
+
+    int Goods(TownSim sim, int x, int y, int w)
+    {
+        int gc = TownSim.GoodCount;
+        long day = sim.Tick / TownClock.TicksPerDay;
+        if (day != _soldDay) { if (day == _soldDay + 1) Array.Copy(_soldSeen, _soldPrev, gc); else Array.Clear(_soldPrev); Array.Clear(_soldSeen); _soldDay = day; }
+        double sold = 0, soldPrev = 0, edibleShops = 0, grainGranary = 0;
+        for (int g = 0; g < gc; g++) { _soldSeen[g] = Math.Max(_soldSeen[g], sim.SoldToday[g]); sold += _soldSeen[g]; soldPrev += _soldPrev[g]; }
+        Ui.Text("Goods", x, y, 12, Palette.Text); y += 16;
+        int cw = Math.Max(36, (w - 80) / 6);
+        string[] heads = { "total", "shops", "granary", "made", "spoiled", "carried" };
+        for (int i = 0; i < heads.Length; i++) Ui.Text(heads[i], x + 80 + i * cw, y, 10, Palette.Dim);
+        y += 13;
+        var buildings = sim.Map.Buildings;
+        for (int g = 0; g < gc; g++)
+        {
+            var good = (Good)g;
+            double total = 0, shops = 0, gran = 0;
+            for (int b = 0; b < buildings.Count; b++)
+            {
+                double v = sim.InvAt(b, good);
+                if (v <= 0) continue;
+                total += v;
+                if (sim.IsFoodShop(b)) shops += v;
+                if (buildings[b].Kind == BuildingKind.Granary) gran += v;
+            }
+            double made = sim.MadeToday[g], spoiled = sim.SpoiledToday[g], carried = sim.InTransit(good);
+            if (TownSim.Edible(good)) edibleShops += shops;
+            if (good == Good.Grain) grainGranary = gran;
+            if (total + made + spoiled + carried < 0.5) continue;
+            Raylib.DrawRectangle(x + 2, y + 2, 7, 7, MapView.GoodColor(good));
+            Ui.Text(MapView.GoodName(good), x + 13, y, 11, Palette.Dim);
+            double[] vals = { total, shops, gran, made, spoiled, carried };
+            for (int i = 0; i < vals.Length; i++)
+                Ui.Text(vals[i] < 0.5 ? "-" : $"{vals[i]:0}", x + 80 + i * cw, y, 11, i == 4 && vals[i] >= 0.5 ? Palette.Bad : Palette.Text);
+            y += 13;
+        }
+        double perDay = soldPrev > 0 ? soldPrev : sold;
+        string food = perDay >= 1 ? $"food for {(edibleShops + grainGranary) / perDay:0.0} days" : "food for - days (nothing sold yet)";
+        Ui.Text(food, x, y + 2, 11, Palette.Gold);
+        return y + 22;
     }
 
     // Stage 11.4: the strangers and the bandit raids. Shown only with Strangers or Bandits on; each part only with its own
@@ -322,13 +449,5 @@ public sealed class TownTab
             weighted += (2 * (i + 1) - n - 1) * values[i];
         }
         return sum > 0 ? (weighted / (n * sum)).ToString("0.00") : "n/a";
-    }
-
-    static void Stock(TownSim sim, string name, int id, int max, int x, int y, int w)
-    {
-        Ui.Text(name, x, y, 12, Palette.Dim);
-        double s = sim.Stock[id];
-        Ui.Bar(x + 56, y + 1, w - 110, 11, s / max, s < 3 ? Palette.Bad : Palette.Good);
-        Ui.Text($"{s:0} / {max}", x + w - 48, y, 12, Palette.Text);
     }
 }

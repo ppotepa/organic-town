@@ -89,7 +89,7 @@ public sealed partial class TownSim
         var rng = OutRng;
         for (int k = 0; k < StrangerPool; k++)
         {
-            var n = AddPerson(Tavern /* strangers lodge at the first tavern */, -1, Job.None, 64, Personality.Draw(rng), $"Stranger {k + 1}");
+            var n = AddPerson(Lodge /* strangers lodge at the first tavern (big town: the one nearest the entrance) */, -1, Job.None, 64, Personality.Draw(rng), $"Stranger {k + 1}");
             n.IsStranger = true;
             n.Age = 15;                       // not an adult for jobs, guards, taxes or couples; old enough to fight (14)
             var v = new Visitor(n) { NextArrive = dayStart + TownClock.TicksPerDay * rng.Next(0, 3) + 480 + rng.Next(0, 600) };
@@ -123,6 +123,28 @@ public sealed partial class TownSim
 
     // ---------------------------------------------------------------- strangers
 
+    int _lodge = -1;
+    /// The tavern strangers lodge at. Big town (14.1): the one nearest the edge tile they enter at (by door distance, ties
+    /// to the lowest id); else the first tavern.
+    int Lodge
+    {
+        get
+        {
+            if (!Cfg.BigTown || Taverns.Length <= 1) return Tavern;
+            if (_lodge >= 0) return _lodge;
+            if (!_edgeSearched) FindEdge();
+            if (_edgeX < 0) return Tavern;
+            int best = Tavern, bd = int.MaxValue;
+            foreach (int t in Taverns.OrderBy(t => t))
+            {
+                var b = Map.Buildings[t];
+                int d = Math.Abs(b.DoorX - _edgeX) + Math.Abs(b.DoorY - _edgeY);
+                if (d < bd) { bd = d; best = t; }
+            }
+            return _lodge = best;
+        }
+    }
+
     void FindEdge()
     {
         _edgeSearched = true;
@@ -152,16 +174,19 @@ public sealed partial class TownSim
     {
         var n = v.N; var rng = OutRng;
         v.Present = true; v.Leaving = false; v.Reached = false; v.Visits++;
+        if (Cfg.Exchange) ExchangeOutsideTrade(2);   // 16.5 (Sim/Exchange.cs)
         int stay = (int)(TownClock.TicksPerDay * (1 + rng.NextDouble()));
         v.LeaveAt = Tick + stay;
         v.NextArrive = Tick + TownClock.TicksPerDay * (3 + rng.Next(3));
         n.Alive = true; n.Inside = -1;
         n.X = n.PrevX = _edgeX; n.Y = n.PrevY = _edgeY;
-        n.Goal = Goal.Home; n.GoalBuilding = Tavern; n.NextPlan = Tick;
+        n.Goal = Goal.Home; n.GoalBuilding = Lodge; n.NextPlan = Tick;
         n.TripTo = -1; n.TripFrom = -1; n.TripTiles.Clear(); n.RouteSlot = -1; n.Fleeing = false;
         n.Activity = Activity.Walking; n.TalkTick = -1;
-        n.Hunger = 20; n.Health = 100; n.Money = 30; n.Pantry = 3;
-        n.Mem.Store(new Memo { Kind = MemoKind.Place, Subject = Tavern, Value = 1, ObservedAt = Tick, Source = -1 }, Tick);
+        n.Hunger = 20; n.Health = 100; n.Pantry = 3;
+        if (Cfg.ClosedMoney) { if (n.Money < 30) Imported += 30 - n.Money; else Exported += n.Money - 30; }   // stage 16.1: the purse it brings
+        n.Money = 30;
+        n.Mem.Store(new Memo { Kind = MemoKind.Place, Subject = Lodge, Value = 1, ObservedAt = Tick, Source = -1 }, Tick);
         foreach (int b in FoodShops)
             if (!n.Mem.KnowsPlace(b)) n.Mem.Store(new Memo { Kind = MemoKind.Place, Subject = b, Value = 1, ObservedAt = Tick, Source = -1 }, Tick);
         _housemates = null;
@@ -173,9 +198,9 @@ public sealed partial class TownSim
             sum += o.TrustIn == null ? TrustStart : o.TrustIn[n.Id * 2 + (int)Topic.Stock]; cnt++;
         }
         StrangerVisits.Add((n.Id, v.Visits, cnt == 0 ? TrustStart : sum / cnt));
-        n.AddEvent(new NpcEvent(Tick, EventKind.Felt, $"arrived in town (visit {v.Visits})", -1, Tavern));
-        foreach (int id in _inside[Tavern])
-            if (id != n.Id) People[id].AddEvent(new NpcEvent(Tick, EventKind.Felt, $"a stranger arrived: {n.Name}", n.Id, Tavern));
+        n.AddEvent(new NpcEvent(Tick, EventKind.Felt, $"arrived in town (visit {v.Visits})", -1, Lodge));
+        foreach (int id in _inside[Lodge])
+            if (id != n.Id) People[id].AddEvent(new NpcEvent(Tick, EventKind.Felt, $"a stranger arrived: {n.Name}", n.Id, Lodge));
     }
 
     void StartLeaving(Visitor v)
@@ -329,7 +354,7 @@ public sealed partial class TownSim
         {
             var p = res[r.Stolen];
             RaidFoodLost += p.Pantry; p.Pantry = 0;
-            double half = p.Money / 2; RaidMoneyLost += half; p.Money -= half;
+            double half = p.Money / 2; RaidMoneyLost += half; p.Money -= half; if (Cfg.ClosedMoney) Exported += half;
             p.Emo.Feel(-0.4, 0.5, "robbed by bandits", Tick);
         }
     }
@@ -370,11 +395,11 @@ public sealed partial class TownSim
             var (px, py) = Where2(p);
             if (Cheb(px, py, r.X, r.Y) <= BandCallRange) { if (p.Inside == r.House) Leave(p); ToBand(p, r); }
         }
-        int near = 0;
+        int near = 0; double force = 0;
         foreach (var p in People)
         {
             if (!CanDefend(p, Tick) || p.Inside >= 0 || !_defender![p.Id] || Cheb(p.X, p.Y, r.X, r.Y) > 2) continue;
-            near++;
+            near++; force += Cfg.Wear && p.Armed ? 1.3 : 1;   // 18.1: an armed defender counts for more
             if (!r.Injured.Contains(p.Id))
             {
                 r.Injured.Add(p.Id); RaidInjuries++;
@@ -383,7 +408,7 @@ public sealed partial class TownSim
             }
         }
         if (near > MaxDefenders) MaxDefenders = near;
-        if (near >= BandNeedDefenders && r.Phase < 2)
+        if (force >= BandNeedDefenders && r.Phase < 2)
         {
             r.Phase = 2; RaidsRepelled++;
             foreach (var p in People)
@@ -403,8 +428,8 @@ public sealed partial class TownSim
             if (v.Leaving) { Set(n, Goal.Stroll, -1); handled = true; }
             else if (!v.Reached)
             {
-                if (n.Inside == Tavern) v.Reached = true;
-                else { Set(n, Goal.Home, Tavern); handled = true; }   // first, to the Tavern
+                if (n.Inside == Lodge) v.Reached = true;
+                else { Set(n, Goal.Home, Lodge); handled = true; }   // first, to the lodging Tavern
             }
             return;
         }

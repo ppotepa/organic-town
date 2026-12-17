@@ -39,6 +39,7 @@ public sealed partial class TownSim
             h.AddEvent(new NpcEvent(Tick, EventKind.Felt, $"inherited {each:F1} from {n.Name}", n.Id, h.Home));
         }
         for (int b = 0; b < Owner.Length; b++) if (Owner[b] == n.Id) Owner[b] = heirs[0].Id;
+        if (Cfg.ClosedMoney) Vault += n.Money - estate;   // stage 16.1: savings are paid from the vault, the debt is settled with the bank
         n.Money = 0; n.Savings = 0; n.Debt = 0; n.Pantry = 0;
         EstatesSplit++; NewcomersSkipped++;
         return true;

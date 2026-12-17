@@ -66,7 +66,7 @@ public sealed partial class MapView
 
     void RebuildTiles(Town.Sim.Map map, TownSim? sim, int hour)
     {
-        _tileMap = map; _tileHour = hour;
+        _tileMap = map; _tileHour = hour; _bakeSim = sim;
         var sand = new Color(200, 172, 112, 255);
         var grass = Palette.OfTile(Town.Sim.Tile.Grass);
         var season = sim is not null && sim.Cfg.Seasons ? sim.Season : Season.Spring;
@@ -195,16 +195,20 @@ public sealed partial class MapView
         DrawBridges(sim);
         if (sim.Cfg.Floods) DrawFloods(sim);
         if (sim.Cfg.Organic) DrawCentre(sim);
+        if (sim.Cfg.Livestock) DrawHerds(sim);     // packet 17.6 (Render/MapView.Herds.cs)
+        DrawFestivalBack(sim);                     // packet 19.3 (Render/MapView.Festival.cs)
         DrawNpcs(sim, selected, alpha);
+        DrawFestivalFront(sim);
         DrawAnimals(sim, alpha);
         DrawHunts(sim);
         DrawConversation(sim, sel);
         DrawRelationLines(sim, sel);
         if (sim.Cfg.Families) DrawPartnerLine(sim, sel);
         DrawCalls(sim);
-        DrawIncidents(sim);
+        DrawLawMarks(sim);                        // packet 14.3 (Render/MapView.Law.cs)
         if (sim.Cfg.Bandits) DrawBand(sim);
         DrawBubbles(sim, selected);
+        if (sim.Cfg.Goods || MarketView.Shown(sim)) DrawGoodsTooltip(sim);   // packet 15.6 (Render/MapView.Goods.cs)
         if (light < 0.95) Raylib.DrawRectangle(X, Y, W, H, new Color(10, 15, 50, (int)((1 - light) * 70)));
         DrawNightLights(sim, light);              // packet 13.11
         if (Cam.ZoomedIn) DrawMinimap(sim, selected);
@@ -646,7 +650,7 @@ public sealed partial class MapView
             float hr = Math.Max(r + 3, 7);
             _hit[i] = new Rectangle(p.X - hr, p.Y - hr * 1.6f, hr * 2, hr * 2.6f);
             if (p.X < X - 20 || p.Y < Y - 20 || p.X > X + W + 20 || p.Y > Y + H + 20) continue;
-            if (detail) { Body(n, p, r); JobClothes(n, p, r); CarriedItems(sim, n, p, r); } else Dot(n, p, r);
+            if (detail) { if (!DrawCart(sim, n, p, r)) { DrawRider(sim, n, p, r); Body(n, p, r); JobClothes(n, p, r); CraftPeople(sim, n, p, r); CarriedItems(sim, n, p, r); } } else Dot(n, p, r);
             HealthMarks(sim, n, p, r);
             if (n.IsStranger) StrangerMark(p, r);
             if (sim.Cfg.Illness && n.Sick) Raylib.DrawCircleLines((int)p.X, (int)p.Y, r + 1.5f, SickRing);

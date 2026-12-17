@@ -59,7 +59,9 @@ public sealed partial class TownSim
             n.P = Cfg.Personalities ? Personality.Draw(rng) : new Personality(0.5f, 0.5f, 0.5f, 0.5f, 0.5f);
             n.Patience = NextPatience();
             for (int i = n.Mem.Count - 1; i >= 0; i--) if (!n.Mem.Items[i].Pinned) n.Mem.Remove(i);
-            n.Hunger = 20; n.Health = 100; n.Sick = false; n.SickUntil = -1; n.Pantry = 2; n.Money = 10;
+            n.Hunger = 20; n.Health = 100; n.Sick = false; n.SickUntil = -1; n.Pantry = 2;
+            if (Cfg.ClosedMoney) { Treasury += Math.Max(n.Money, 0); Imported += 10; }   // stage 16.1: an unclaimed purse goes to the treasury, the newcomer brings 10
+            n.Money = 10;
             n.Emo = new Emotion(n.P);
             Array.Clear(n.PlaceFeeling);
             n.Agenda.RemoveWhere(_ => true);

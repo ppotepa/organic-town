@@ -8,6 +8,8 @@ public sealed partial class TownSim
     public Season Season => (Season)(Tick / TownClock.TicksPerDay / Math.Max(1, Cfg.DaysPerSeason) % 4);
     /// Is it raining now? Set by WeatherStep.
     public bool Raining { get; private set; }
+    /// Hours of rain since the start (stage 18.1: clothes wear more on a day with rain).
+    public int RainHours { get; private set; }
 
     /// Once per tick when Seasons is on. Stub until 5.2.
     Random? _weatherRng;
@@ -20,6 +22,7 @@ public sealed partial class TownSim
         double r = _weatherRng.NextDouble();
         if (Raining) { if (r < 0.25) Raining = false; }
         else if (r < pOn) Raining = true;
+        if (Raining) RainHours++;
     }
 
     double HungerFactor() => Season switch { Season.Winter => 1.15, Season.Autumn => 1.05, _ => 1.0 };

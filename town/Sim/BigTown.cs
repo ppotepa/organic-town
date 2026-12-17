@@ -14,7 +14,7 @@ public sealed partial class TownSim
     void SetBigShopCaps(int[] houses)
     {
         _shopCap = new double[Map.Buildings.Count];
-        foreach (var kind in new[] { BuildingKind.Bakery, BuildingKind.Market })
+        foreach (var kind in new[] { BuildingKind.Bakery, BuildingKind.Market, BuildingKind.Butcher })
         {
             var list = Map.OfKind(kind).Select(b => b.Id).ToArray();
             if (list.Length == 0) continue;
@@ -26,17 +26,37 @@ public sealed partial class TownSim
                 foreach (int p in list) { int st = Paths.Steps(p, h.DoorX, h.DoorY); if (st < bs) { bs = st; best = p; } }
                 near[best]++;
             }
-            double baseCap = kind == BuildingKind.Bakery ? Cfg.BakeryMax : Cfg.MarketMax;
+            double baseCap = kind == BuildingKind.Bakery ? Cfg.BakeryMax : kind == BuildingKind.Butcher ? Cfg.MarketMax / 2 : Cfg.MarketMax;   // butchers: 17.3
             foreach (int b in list) _shopCap[b] = Math.Max(baseCap / 4, Math.Round(baseCap * near[b] / 100.0));
         }
     }
 
     /// <summary>Job kinds for the big town: the small town's counts times People/100.</summary>
-    static void AddBigJobs(List<(Job, int)> jobs, int people)
+    static void AddBigJobs(List<(Job, int)> jobs, int people, bool goods = false, bool orchard = false, bool gatherers = false, int herders = 0, int butchers = 0, int carters = 0)
     {
         int s = Math.Max(1, people / 100);
         void Add(Job j, int n) { for (int k = 0; k < n * s; k++) jobs.Add((j, -1)); }
+        if (goods)   // stage 15.4
+        {
+            Add(Job.Baker, 6); Add(Job.Farmer, 30); if (orchard) Add(Job.Orchardist, 4); if (gatherers) Add(Job.Gatherer, 8);
+            Add(Job.Vendor, 4); Add(Job.Smith, 14); Add(Job.Barkeep, 4);
+            TakeLivestockJobs(jobs, herders, butchers);
+            TakeCarterJobs(jobs, carters);   // 17.4
+            return;
+        }
         Add(Job.Baker, 6); Add(Job.Farmer, 20); Add(Job.Vendor, 4); Add(Job.Smith, 30); Add(Job.Barkeep, 4);   // the small town's split
+        TakeLivestockJobs(jobs, herders, butchers);
+    }
+
+    /// <summary>17.3: herders and butchers are taken from the Smith share (the list keeps its length).</summary>
+    static void TakeLivestockJobs(List<(Job, int)> jobs, int herders, int butchers)
+    {
+        for (int k = 0; k < herders + butchers; k++)
+        {
+            int i = jobs.FindLastIndex(j => j.Item1 == Job.Smith);
+            if (i < 0) return;
+            jobs[i] = (k < herders ? Job.Herder : Job.Butcher, -1);
+        }
     }
 
     /// <summary>In id order, everyone with a job gets the nearest workplace of their kind (steps from the home door) that has room.</summary>
@@ -44,11 +64,15 @@ public sealed partial class TownSim
     {
         int[] Of(BuildingKind k) => Map.OfKind(k).Select(b => b.Id).ToArray();
         int[] bakeries = Of(BuildingKind.Bakery), markets = Of(BuildingKind.Market), farms = Of(BuildingKind.Farm),
-              workshops = Of(BuildingKind.Workshop);
+              workshops = Of(BuildingKind.Workshop),
+              orchards = Of(BuildingKind.Orchard), huts = Of(BuildingKind.ForagerHut),
+              pastures = Of(BuildingKind.Pasture), butchers = Of(BuildingKind.Butcher);
         var places = new Dictionary<Job, int[]>
         {
             [Job.Baker] = bakeries, [Job.Vendor] = markets, [Job.Barkeep] = Taverns, [Job.Farmer] = farms, [Job.Smith] = workshops,
+            [Job.Orchardist] = orchards, [Job.Gatherer] = huts, [Job.Herder] = pastures, [Job.Butcher] = butchers, [Job.Carter] = Of(BuildingKind.Stable),
         };
+        CraftPlaces(places);   // 18.7
         var kindCount = new Dictionary<Job, int>();
         foreach (var (j, _) in order) if (j != Job.None) kindCount[j] = kindCount.GetValueOrDefault(j) + 1;
         // Room per workplace follows the people who live nearest to it, so a crowded district gets more workers.

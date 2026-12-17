@@ -65,7 +65,7 @@ public sealed partial class TownSim
             if (d < bestD && ShopRobbable(s, n)) { best = s; bestD = d; }
         }
         if (best >= 0) return (TkShop, best);
-        return (TkPocket, Market);
+        return (TkPocket, Cfg.BigTown ? MarketNearTile(px, py) : Market);
     }
 
     bool HouseRobbable(int house, Npc thief)

@@ -84,6 +84,9 @@ public sealed partial class MapView
         return 0;
     }
 
+    static readonly Color SeedlingGreen = new(150, 205, 95, 255), StumpBrown = new(120, 78, 40, 255);
+    TownSim? _bakeSim;   // the simulation of the bake in progress (set by RebuildTiles)
+
     /// <summary>Hourly bake of the scenery on one tile; returns true when it drew the tile itself (fence, garden soil).</summary>
     bool BakeSceneryTile(Town.Sim.Map map, int tx, int ty, Town.Sim.Tile t, Color c, int j, int hour)
     {
@@ -122,6 +125,22 @@ public sealed partial class MapView
                 Raylib.DrawRectangleRec(new Rectangle(x0 + px * 0.05f, ry, px * 0.9f, Math.Max(1, px * 0.14f)), crop);
             }
             return true;
+        }
+        if (_bakeSim is { Cfg.LivingForest: true, Biomass: { } bm })   // packet 17.6: tree shade by biomass, stumps
+        {
+            if (t == Town.Sim.Tile.Tree)
+            {
+                // seedling (0.3) pale and yellowish green, mature forest (1) the dark palette colour
+                double f = Math.Clamp((bm[ty * map.Width + tx] - 0.3) / 0.7, 0, 1);
+                Raylib.DrawRectangleRec(new Rectangle(x0, y0, px, px), J(Palette.Mix(Palette.Mix(c, SeedlingGreen, 0.65), Palette.Mix(c, Color.Black, 0.2), f)));
+                return true;
+            }
+            if (t == Town.Sim.Tile.Grass && _bakeSim.IsStump(tx, ty))
+            {
+                Raylib.DrawRectangleRec(new Rectangle(x0, y0, px, px), J(c));
+                Raylib.DrawCircle((int)(x0 + px * 0.5f), (int)(y0 + px * 0.5f), Math.Max(1.5f, px * 0.2f), StumpBrown);
+                return true;
+            }
         }
         if (t == Town.Sim.Tile.Water)
         {

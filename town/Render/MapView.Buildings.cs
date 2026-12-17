@@ -16,6 +16,7 @@ public sealed partial class MapView
         foreach (var b in sim.Map.Buildings)
         {
             if (!b.Placed || b.Kind is BuildingKind.Cemetery or BuildingKind.Church or BuildingKind.Plot or BuildingKind.Lot) continue;
+            if (b.Kind == BuildingKind.Orchard) { if (sim.Cfg.Goods) DrawOrchardFruit(sim, b); continue; }   // 15.6: no roof, fruit on the trees
             var roof = Palette.RoofOf(b.Kind);
             roof = new Color((int)(roof.R * dim), (int)(roof.G * dim), (int)(roof.B * dim), inside ? 120 : 245);
             Rectangle r;                              // the roofed area: the interior, walls keep their outline
@@ -39,7 +40,11 @@ public sealed partial class MapView
                 float cs = p * 0.5f;
                 Raylib.DrawRectangle((int)(r.X + r.Width - cs * 1.6f), (int)(r.Y + cs * 0.3f), (int)cs, (int)cs, new Color(70, 60, 58, 255));
             }
-            DrawSign(b.Kind, new Vector2(r.X + r.Width / 2, r.Y + r.Height / 2), Math.Max(7f, Math.Min(Math.Min(r.Width, r.Height) * 0.8f, p * 3.2f)), r);
+            if (b.Kind == BuildingKind.Granary) DrawSilo(r);
+            var sc = new Vector2(r.X + r.Width / 2, r.Y + r.Height / 2);
+            float ss = Math.Max(7f, Math.Min(Math.Min(r.Width, r.Height) * 0.8f, p * 3.2f));
+            if (HasCraftSign(sim, b)) DrawCraftSign(sim, b, sc, ss);   // packet 18.8 (Render/MapView.Crafts.cs)
+            else DrawSign(b.Kind, sc, ss, r);
         }
     }
 
@@ -82,6 +87,17 @@ public sealed partial class MapView
                 for (int i = -1; i <= 1; i++)
                     Raylib.DrawLineEx(new Vector2(c.X + i * h * 0.15f, c.Y + h * 0.6f), new Vector2(c.X + i * h * 0.6f, c.Y - h * 0.7f), 1.5f, new Color(240, 210, 80, 255));
                 Raylib.DrawLineEx(new Vector2(c.X - h * 0.5f, c.Y + h * 0.15f), new Vector2(c.X + h * 0.5f, c.Y + h * 0.15f), 1.5f, new Color(150, 90, 40, 255));
+                break;
+            case BuildingKind.Granary:  // sack
+                Raylib.DrawEllipse((int)c.X, (int)(c.Y + h * 0.15f), h * 0.65f, h * 0.7f, new Color(205, 175, 110, 255));
+                Raylib.DrawEllipseLines((int)c.X, (int)(c.Y + h * 0.15f), h * 0.65f, h * 0.7f, ink);
+                Raylib.DrawLineEx(new Vector2(c.X - h * 0.3f, c.Y - h * 0.5f), new Vector2(c.X + h * 0.3f, c.Y - h * 0.5f), 1.5f, ink);
+                break;
+            case BuildingKind.ForagerHut: // basket
+                Raylib.DrawRectangleRec(new Rectangle(c.X - h * 0.6f, c.Y - h * 0.1f, h * 1.2f, h * 0.7f), new Color(170, 120, 60, 255));
+                Raylib.DrawRectangleLinesEx(new Rectangle(c.X - h * 0.6f, c.Y - h * 0.1f, h * 1.2f, h * 0.7f), 1, ink);
+                Raylib.DrawLineEx(new Vector2(c.X - h * 0.5f, c.Y - h * 0.1f), new Vector2(c.X, c.Y - h * 0.7f), 1.5f, new Color(120, 80, 40, 255));
+                Raylib.DrawLineEx(new Vector2(c.X + h * 0.5f, c.Y - h * 0.1f), new Vector2(c.X, c.Y - h * 0.7f), 1.5f, new Color(120, 80, 40, 255));
                 break;
             case BuildingKind.Bank:     // coin
                 Ui.Circle(c, h * 0.8f, new Color(255, 215, 70, 255));

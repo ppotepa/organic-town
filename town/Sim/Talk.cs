@@ -20,7 +20,9 @@ public sealed partial class TownSim
             bool hearsay = m.Source >= 0;
             m.Source = teller.Id;
             if (any) Retell(teller, ref m);
+            float told = m.Value;
             if (Cfg.Lies) m = MaybeLie(teller, listener, m);   // stage 4.2
+            if (Cfg.PriceMemory) TellPrice(teller, listener, m.Subject, m.Value != told);   // stage 16.3
             listener.Mem.Store(m, Tick, TrustGain(listener, teller, Topic.Stock)); // trust: the trusting take hearsay more seriously
             if (!listener.Mem.KnowsPlace(m.Subject))
                 listener.Mem.Store(new Memo { Kind = MemoKind.Place, Subject = m.Subject, Value = 1, ObservedAt = Tick, Source = teller.Id }, Tick);

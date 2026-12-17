@@ -6,6 +6,12 @@ public sealed partial class TownSim
 
     void Walk(Npc n)
     {
+        WalkOnce(n);
+        if (RideAgain(n)) { _riding2 = true; try { WalkOnce(n); } finally { _riding2 = false; } }   // 17.4: a rider on a road steps twice
+    }
+
+    void WalkOnce(Npc n)
+    {
         if (n.GoalBuilding < 0) return;
         if (n.TripTo != n.GoalBuilding) StartTrip(n);   // new trip, or the goal changed on the way
         if (SlowStall(n)) { n.Activity = n.Fleeing ? Activity.Fleeing : Activity.Walking; return; }   // stage 8b

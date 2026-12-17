@@ -40,6 +40,10 @@ public sealed partial class TownSim
         if (Cfg.Church) { bool hd = false; ChurchCues(n, h, night, ref hd); if (hd) { BrainPreempted(n); return; } }                           // stage 10.2
         if (Cfg.Strangers || Cfg.Bandits) { bool hd = false; OutsiderCues(n, h, night, ref hd); if (hd) { BrainPreempted(n); return; } }      // stage 11.4
         if (Cfg.Fires || Cfg.Floods) { bool hd = false; DisasterCues(n, h, night, ref hd); if (hd) { BrainPreempted(n); return; } }           // stage 11.5
+        if (Cfg.Goods) { bool hd = false; GoodsCues(n, h, night, ref hd); if (hd) { BrainPreempted(n); return; } }                            // stage 15.2
+        if (Cfg.Festivals) { bool hd = false; FestivalCues(n, h, night, ref hd); if (hd) { BrainPreempted(n); return; } }                     // stage 19
+        if (Cfg.Wear || Cfg.Crafts) { bool hd = false; CraftCues(n, h, night, ref hd); if (hd) { BrainPreempted(n); return; } }               // stage 18
+        if (Cfg.Barter) { bool hd = false; BarterCues(n, h, night, ref hd); if (hd) { BrainPreempted(n); return; } }                         // stage 16.6
         // Keep walking to a chosen shop instead of re-choosing every few minutes.
         if (n.Goal == Goal.Buy && n.Inside != n.GoalBuilding && n.Hunger < Cfg.StarvingAt && n.Pantry == 0) return;
 
@@ -92,6 +96,7 @@ public sealed partial class TownSim
             int steps = Paths.Steps(cand[k], fx, fy);
             double belief = n.Mem.StockBelief(cand[k], Tick + steps, Tick, 0.5, n.Rng);
             scores[k] = Cfg.StockKt * belief - Cfg.TravelKt * steps + Cfg.AffectKt * n.PlaceFeeling[cand[k]];
+            if (Cfg.PriceMemory) PriceTerm(n, cand[k], ref scores[k]);   // stage 16.3: a dear shop is less attractive
             if (conf)
             {
                 double cf = n.Mem.BeliefFor(cand[k])?.Confidence ?? 0;
@@ -140,6 +145,19 @@ public sealed partial class TownSim
         if (pushed is Intent p) { n.Stats.IntentsForgotten++; _forgotGoal[(n.Id, p.Goal)] = Tick; }
     }
 
+    /// Big town (14.1): the food shop the NPC knows that is nearest its home door by steps (ties to the lowest id); -1 if none.
+    int NearestKnownFoodShop(Npc n)
+    {
+        int best = -1, bs = int.MaxValue;
+        foreach (int s in FoodShops)
+        {
+            if (!n.Mem.KnowsPlace(s)) continue;
+            int st = n.Home >= 0 ? Paths.Steps(s, Map.Buildings[n.Home].DoorX, Map.Buildings[n.Home].DoorY) : 0;
+            if (st < bs) { bs = st; best = s; }
+        }
+        return best;
+    }
+
     /// Adds the intentions this moment gives rise to, drops stale ones and fires cues. True when an intent fired
     /// and became the goal.
     bool AgendaCues(Npc n, int h, bool night)
@@ -150,7 +168,7 @@ public sealed partial class TownSim
         if (ag.Count > 0) ag.RemoveWhere(o => o.Cue != IntentCue.Project && Tick - o.Since > 1000);
         if (!night && AtWorkHours(n) && n.Pantry < (n.P.C > 0.65 ? 3 : 2) && n.Money >= Cfg.Price * Cfg.BuyAmount)
         {
-            int shop = _lastShop.TryGetValue(n.Id, out int ls) ? ls : n.Mem.KnowsPlace(FoodShops[0]) ? FoodShops[0] : -1;
+            int shop = _lastShop.TryGetValue(n.Id, out int ls) ? ls : (Cfg.BigTown && Cfg.Districts ? NearestKnownFoodShop(n) : n.Mem.KnowsPlace(FoodShops[0]) ? FoodShops[0] : -1);
             if (shop >= 0) AddIntent(n, new Intent(Goal.Buy, shop, "pantry low", IntentCue.AfterWork, Tick));
         }
         if (!night && h < 17 && n.Social > 45 && KnowsATavern(n))

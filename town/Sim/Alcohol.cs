@@ -30,10 +30,11 @@ public sealed partial class TownSim
         if (n.Intox == 0 && !IsTavern(n.Inside)) return;
 
         // Drinking: only while socialising in the tavern with money for a drink.
-        if (IsTavern(n.Inside) && n.Activity == Activity.Socialising && n.Money >= Cfg.Price)
+        if (IsTavern(n.Inside) && n.Activity == Activity.Socialising && n.Money >= Cfg.Price && BeerDrink(n.Inside))
         {
             n.Intox = Math.Min(1, n.Intox + 0.004 * (0.5 + n.P.E));
             n.Money -= 0.01;
+            if (Cfg.ClosedMoney) { TillOf(n.Inside) += 0.01; Settle(n.Inside); }   // stage 16.1: into the tavern's till
             DrinksMinutes++;
         }
 

@@ -41,6 +41,7 @@ public sealed partial class TownSim
             Hunger = 20, Money = 10, Pantry = 2, Health = 100,
             Age = 20,                              // the life cycle ages everyone; a newcomer starts at 20 (its range starts at 18)
         };
+        if (Cfg.ClosedMoney) Imported += npc.Money;   // stage 16.1: a newcomer brings its purse from outside
         var h = Map.Buildings[home];
         npc.X = npc.PrevX = h.DoorX; npc.Y = npc.PrevY = h.DoorY;
         npc.Inside = home; _inside[home].Add(id);

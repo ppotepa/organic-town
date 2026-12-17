@@ -6,10 +6,11 @@ namespace Town.Sim;
 public enum Tile : byte { Grass, Road, Water, Bridge, Tree, Rock, Fence, Wall, Floor, Door, Field }
 
 /// Cemetery, Bank, Church, Guardhouse, Yard (wood and stone): stage 7+ extras, placed only when their switch is on.
-public enum BuildingKind : byte { House, Bakery, Market, Tavern, Farm, Workshop, Cemetery, Bank, Church, Guardhouse, Yard, Plot, Lot }   // Lot: stage 8b, a reserved slot not on the map yet
+/// Granary, Orchard, ForagerHut: stage 15 (Cfg.Goods, Cfg.Gatherers); Exchange: 16.5; Pasture, Stable, Butcher: 17; Mine, Brewery: 18. New kinds are appended at the end.
+public enum BuildingKind : byte { House, Bakery, Market, Tavern, Farm, Workshop, Cemetery, Bank, Church, Guardhouse, Yard, Plot, Lot, Granary, Orchard, ForagerHut, Exchange, Pasture, Stable, Butcher, Mine, Brewery }   // Lot: stage 8b, a reserved slot not on the map yet
 
 /// <summary>Where an extra building goes: next to the plaza, between centre and edge, at the edge, or anywhere.</summary>
-public enum ExtraZone : byte { NearPlaza, Mid, Edge, Anywhere }
+public enum ExtraZone : byte { NearPlaza, Mid, Edge, Anywhere, NearWoods, NearRock }
 
 /// <summary>An optional building placed after the main map build (stage 6+), only when its switch is on.</summary>
 public readonly record struct ExtraBuilding(BuildingKind Kind, int W, int H, string Name, ExtraZone Zone);
@@ -221,10 +222,14 @@ public sealed partial class Map
     public static Map Generate(int width = 128, int height = 80, int seed = 1, IReadOnlyList<ExtraBuilding>? extras = null,
                                bool organic = false, int lots = 0, bool big = false)
     {
+        // 14.1: the organic town with many extras sometimes found no clear 12 x 9 patch of grass in any of 200 attempts. Only
+        // then a second pass runs in which an extra may stand on trees and rocks (they are cleared). Maps that generated
+        // in the first pass are the same as before.
+        for (int pass = 0; pass < (organic ? 2 : 1); pass++)
         for (int attempt = 0; attempt < 200; attempt++)
         {
             int baseSeed = unchecked(seed * 1000003 + attempt * 7919);
-            var m = new Map(width, height);
+            var m = new Map(width, height) { _clearTrees = pass == 1 };
             if (big)
             {
                 int result = 0;
@@ -271,8 +276,63 @@ public sealed partial class Map
             ExtraZone.NearPlaza => (x, y) => Math.Abs(x - _cx) <= 14 && Math.Abs(y - _cy) <= 12,
             ExtraZone.Mid => (x, y) => Dist(x, y) is var d && d >= 16 && d <= 38 && InTown(x, y),
             ExtraZone.Edge => (x, y) => Dist(x, y) > 38 && InTown(x, y),
+            ExtraZone.NearWoods => WoodsFilter(ZoneFilter(ExtraZone.Edge)),
+            ExtraZone.NearRock => RockFilter(WoodsFilter(ZoneFilter(ExtraZone.Edge))),   // 18.7: the mine
             _ => (_, _) => true,
         };
+    }
+
+    /// 15.3: road tiles within 8 tiles of at least 30 Tree tiles (as the map stands now), also passing 'inside'. When there are
+    /// none the fallback is the given filter (the Edge zone).
+    Func<int, int, bool> WoodsFilter(Func<int, int, bool> fallback, Func<int, int, bool>? inside = null) => TileFilter(Tile.Tree, 30, fallback, inside);
+
+    /// 18.7: road tiles within 8 tiles of at least 6 Rock tiles; the fallback when the map has no such place.
+    Func<int, int, bool> RockFilter(Func<int, int, bool> fallback) => TileFilter(Tile.Rock, 6, fallback, null);
+
+    Func<int, int, bool> TileFilter(Tile tile, int min, Func<int, int, bool> fallback, Func<int, int, bool>? inside)
+    {
+        int w = Width, h = Height;
+        var sum = new int[(w + 1) * (h + 1)];
+        for (int y = 0; y < h; y++)
+        {
+            int row = 0;
+            for (int x = 0; x < w; x++)
+            {
+                if (_t[y * w + x] == tile) row++;
+                sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row;
+            }
+        }
+        bool Near(int x, int y)
+        {
+            int x0 = Math.Max(0, x - 8), x1 = Math.Min(w, x + 9), y0 = Math.Max(0, y - 8), y1 = Math.Min(h, y + 9);
+            int n = sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1] - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0];
+            return n >= min && (inside == null || inside(x, y));
+        }
+        foreach (var (rx, ry) in _roadTiles)
+            if (Near(rx, ry)) return Near;
+        return fallback;
+    }
+
+    /// 15.3: an orchard is fenced like a farm: the wall ring becomes Fence (the door tile on it stays), the inside is floor with a row of
+    /// Tree tiles every second row; the door's row and column stay clear so the door is connected to the gaps.
+    void MakeOrchard(Building b)
+    {
+        for (int yy = b.Y; yy < b.Y + b.H; yy++)
+            for (int xx = b.X; xx < b.X + b.W; xx++)
+                if (_t[yy * Width + xx] == Tile.Wall) Set(xx, yy, Tile.Fence);
+        Set(b.DoorX, b.DoorY, Tile.Door);
+        for (int yy = b.Y + 2; yy <= b.Y + b.H - 3; yy += 2)
+            for (int xx = b.X + 2; xx <= b.X + b.W - 3; xx++)
+                if (xx != b.DoorX && yy != b.DoorY) Set(xx, yy, Tile.Tree);
+    }
+
+    /// 17.5: a pasture is fenced like a farm: the wall ring becomes Fence, the door tile stays; the inside is open floor.
+    void MakePasture(Building b)
+    {
+        for (int yy = b.Y; yy < b.Y + b.H; yy++)
+            for (int xx = b.X; xx < b.X + b.W; xx++)
+                if (_t[yy * Width + xx] == Tile.Wall) Set(xx, yy, Tile.Fence);
+        Set(b.DoorX, b.DoorY, Tile.Door);
     }
 
     void Set(int x, int y, Tile t) => _t[y * Width + x] = t;
@@ -415,6 +475,8 @@ public sealed partial class Map
 
     // ------------------------------------------------------------ placement
 
+    bool _clearTrees;   // 14.1: see Generate
+
     bool CanPlace(int x, int y, int w, int h)
     {
         if (x < 1 || y < 1 || x + w > Width - 1 || y + h > Height - 1) return false;
@@ -423,6 +485,7 @@ public sealed partial class Map
             {
                 var t = _t[yy * Width + xx];
                 bool inside = xx >= x && xx < x + w && yy >= y && yy < y + h;
+                if (_clearTrees && t is Tile.Tree or Tile.Rock) continue;   // 14.1, second pass: cleared by the building / left standing
                 if (inside) { if (t != Tile.Grass) return false; }
                 else if (t is not (Tile.Grass or Tile.Road or Tile.Bridge or Tile.Water)) return false;
             }
@@ -477,6 +540,8 @@ public sealed partial class Map
                     DoorX = dx, DoorY = dy, Name = name,
                 };
                 _buildings.Add(b);
+                if (kind == BuildingKind.Orchard) MakeOrchard(b);
+                else if (kind == BuildingKind.Pasture) MakePasture(b);
                 return b;
             }
         }

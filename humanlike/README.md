@@ -1,8 +1,8 @@
 # HumanLike brain prototype
 
 A brain without neurons: **attention computed by chemistry** and **learning by relaxing**.
-The arithmetic version is the small transformer in [`../neurons/`](../neurons/); this project reuses it
-unchanged and swaps out only the physics.
+The arithmetic version lives in the parent folder (`neurons/`); this project reuses its
+transformer unchanged and swaps out only the physics.
 
 ```
 dotnet run -c Release            # all experiments (about 30 s), full log in results.txt

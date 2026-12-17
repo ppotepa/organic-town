@@ -37,6 +37,16 @@ public sealed class LawTab
         Ui.Text($"fights {_counts[(int)IncidentKind.Fight]}", x, y, 12, Palette.Text); y += 16;
         if (cfg.Bandits) { Ui.Text(RaidText(sim), x, y, 12, Palette.Text); y += 16; }
         y += 4;
+        bool districts = sim.DistrictCentres().Count > 1;
+        if (districts)
+        {
+            // Packet 14.3: incidents per district (by where they happened).
+            var per = new int[sim.DistrictCentres().Count];
+            foreach (var inc in sim.Incidents) per[sim.DistrictOfTile(inc.X, inc.Y)]++;
+            var parts = new List<string>();
+            for (int d = 0; d < per.Length; d++) parts.Add($"{sim.DistrictName(d)} {per[d]}");
+            Ui.Text("by district: " + string.Join(", ", parts), x, y, 11, Palette.Dim); y += 18;
+        }
 
         // Testimonies: how many were right about the culprit (known only to the simulation).
         int right = 0;
@@ -52,7 +62,7 @@ public sealed class LawTab
             jailed++;
             if (listed < JailedShown && y < bottom - 30)
             {
-                Ui.Text($"{n.Name}, free {TownClock.Format(n.JailUntil)}", x + 4, y, 11, Palette.Dim); y += 15; listed++;
+                Ui.Text($"{n.Name}{(districts ? $" ({sim.DistrictName(sim.DistrictOfTile((int)n.X, (int)n.Y))})" : "")}, free {TownClock.Format(n.JailUntil)}", x + 4, y, 11, Palette.Dim); y += 15; listed++;
             }
         }
         Ui.Text($"jailed now {jailed}", x, y, 12, Palette.Text); y += 16;
@@ -66,7 +76,9 @@ public sealed class LawTab
         {
             var inc = sim.Incidents[i];
             string place = inc.Building < 0 ? "street" : sim.BName(inc.Building);
-            Ui.Text($"{Ui.When(inc.Tick)}  {KindNames[(int)inc.Kind]}, {place}", x + 4, y, 11, Palette.Text); y += 15;
+            Ui.Text($"{Ui.When(inc.Tick)}  {KindNames[(int)inc.Kind]}, {place}", x + 4, y, 11, Palette.Text);
+            if (districts) { string dn = sim.DistrictName(sim.DistrictOfTile(inc.X, inc.Y)); Ui.Text(dn, x + w - Raylib.MeasureText(dn, 11) - 6, y, 11, Palette.Gold); }
+            y += 15;
             string really = $"really: {NameOf(sim, inc.Culprit, inc.CulpritGen)}";
             Ui.Text(really, x + 14, y, 11, Palette.Dim);
             string named = Named(sim, inc.Id);

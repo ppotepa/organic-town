@@ -36,6 +36,16 @@ public sealed partial class TownSim
         return Cfg.MarketDay && IsMarketDay(tick) && h >= MarketOpenHour && h < MarketCloseHour;
     }
 
+    /// The market the merchant visits on the market day of `tick`. Big town (14.1): the markets in turn, one per week;
+    /// in the small town the Market.
+    public int MerchantMarket(int tick)
+    {
+        if (!Cfg.BigTown) return Market;
+        var markets = _markets ??= Map.OfKind(BuildingKind.Market).Select(m => m.Id).ToArray();
+        if (markets.Length <= 1) return Market;
+        return markets[(tick / TownClock.TicksPerDay / 7) % markets.Length];
+    }
+
     /// Once a day at midnight (Tick is the first minute of the new day). On the midnight before a market day (the
     /// Wednesday-to-Thursday change) an NPC who knows the Market plans to buy there on the market day (Calendar).
     partial void CalendarDay()
@@ -57,9 +67,11 @@ public sealed partial class TownSim
     public void MarketTick()
     {
         if (!MerchantHere(Tick)) return;
-        if (Tick % 60 == 0) Stock[Market] = ShopMax(Market);
+        int mk = MerchantMarket(Tick);
+        if (Tick % 60 == 0) Stock[mk] = ShopMax(mk);
+        if (Cfg.Exchange && Tick % 60 == 0 && TownClock.Hour(Tick) == MarketOpenHour) ExchangeOutsideTrade(1);   // 16.5 (Sim/Exchange.cs)
         int day = Tick / TownClock.TicksPerDay;
-        foreach (int id in _inside[Market])
+        foreach (int id in _inside[mk])
         {
             var n = People[id];
             if (!n.Alive || n.MerchantDay == day) continue;
@@ -82,13 +94,13 @@ public sealed partial class TownSim
     }
 
     /// The price factor at shop b now (multiply the price by it). 0.8 at the Market while the merchant is there.
-    public double MerchantFactor(int b) => b == Market && MerchantHere(Tick) ? 1 - MerchantDiscount : 1;
+    public double MerchantFactor(int b) => b == MerchantMarket(Tick) && MerchantHere(Tick) ? 1 - MerchantDiscount : 1;
 
     /// Called after a purchase of `units` at shop b (a hook is needed in TownSim.Shop). Counts in every condition, so the
     /// off arm gives the baseline; only MarketDaysSeen is read later, and only with Calendar and MarketDay.
     public void MarketBought(Npc n, int b, int units)
     {
-        if (b != Market || units <= 0) return;
+        if (units <= 0 || b != Market && !(Cfg.BigTown && Map.Buildings[b].Kind == BuildingKind.Market)) return;
         if (!IsMarketDay(Tick)) { MarketOtherBuys++; return; }
         MarketDayBuys++;
         int day = Tick / TownClock.TicksPerDay;

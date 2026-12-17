@@ -101,6 +101,7 @@ public sealed partial class TownSim
         var c = AddPerson(w.Home, -1, Job.None, slots, p, $"{(Cfg.Sexes ? NameFor(sex, id) : LifeNames[id % LifeNames.Length])} {id}");
         c.Sex = sex; c.Age = 0; c.BornTick = Tick; c.Mother = w.Id; c.Father = m.Id;
         c.Generation = Math.Max(w.Generation, m.Generation) + 1;
+        if (Cfg.ClosedMoney) Exported += c.Money;   // stage 16.1: AddPerson counted its 10 as imported; a newborn has none
         c.Money = 0; c.Pantry = 0;
         c.Mem.ActiveCapacity = Math.Min(c.Mem.Capacity, Math.Max(8, (int)Math.Round(c.Mem.Capacity * 0.1)));
         SetParentTrust(c, w); SetParentTrust(c, m);

@@ -95,6 +95,7 @@ public sealed class Animal
     public readonly List<int> Path = new(); // tiles of a breadth-first path being followed (AnimalPathfinding)
     public int LastBfs = -100, GiveUpUntil, GaveUpOn = -1;
     public int LastBred = -100000;
+    public bool Female;                     // stage 17.2: for breeding only
     public int LastFed;                     // stage 12.3: tick of a wolf's last kill (or its birth)
     readonly NpcEvent[] _log = new NpcEvent[40];
     int _logNext, _logCount;
@@ -149,6 +150,7 @@ public sealed partial class TownSim
         for (int h = 0; h < Cfg.DeerHerds; h++) Group(Species.Deer, Cfg.DeerPerHerd, herd++);
         for (int b = 0; b < Cfg.Boars; b++) Group(Species.Boar, 1, -1);
         for (int p = 0; p < Cfg.WolfPacks; p++) Group(Species.Wolf, Cfg.WolvesPerPack, pack++);
+        if (Cfg.LivingAnimals) GrazeInit();
     }
 
     Animal Spawn(Species s, int x, int y, int group, Animal? reuse = null)
@@ -164,6 +166,7 @@ public sealed partial class TownSim
         a.Kills = a.Bites = a.HitsTaken = 0;
         a.BornTick = Tick; a.LastFed = Tick;
         a.Path.Clear(); a.LastBfs = -100; a.GiveUpUntil = 0; a.GaveUpOn = -1;
+        a.Female = ((a.Id ^ a.Generation) & 1) == 0;
         a.Name = $"{s} {a.Id}";
         // scatter around the group spot on a walkable tile
         for (int t = 0; t < 40; t++)
@@ -213,7 +216,7 @@ public sealed partial class TownSim
             if (n.Inside < 0) _outdoor.Add(n.Id);
         }
         foreach (var a in Animals) StepAnimal(a);
-        if (Cfg.Breeding && Tick % 60 == 0) BreedAnimals();
+        if (Cfg.Breeding && !Cfg.LivingAnimals && Tick % 60 == 0) BreedAnimals();
         if (_calls.Count > 0 && Tick - _calls[0].Tick > 60) _calls.RemoveAll(c => Tick - c.Tick > 60);
     }
 
@@ -286,9 +289,10 @@ public sealed partial class TownSim
     {
         if (a.Dead)
         {
-            if (!Cfg.Breeding && Tick - a.DiedTick >= (a.Species == Species.Deer ? Cfg.RespawnTicks / 2 : Cfg.RespawnTicks)) { a.Generation++; var (sx, sy) = SpawnPoint(a.Species); Spawn(a.Species, sx, sy, a.Pack, a); }
+            if (!Cfg.Breeding && !Cfg.LivingAnimals && Tick - a.DiedTick >= (a.Species == Species.Deer ? Cfg.RespawnTicks / 2 : Cfg.RespawnTicks)) { a.Generation++; var (sx, sy) = SpawnPoint(a.Species); Spawn(a.Species, sx, sy, a.Pack, a); }
             return;
         }
+        if (Cfg.LivingAnimals && Tick - a.LastFed > (a.Species == Species.Wolf ? WolfStarveTicks : StarveTicks)) { Die(a, "starved"); return; }
         if (Cfg.PreyBreeding && a.Species == Species.Wolf && Tick - a.LastFed >= WolfStarveTicks) { Die(a, "starved"); return; }
         a.PrevX = a.X; a.PrevY = a.Y;
         var br = a.Brain;
@@ -355,7 +359,7 @@ public sealed partial class TownSim
             AnimalState.Fleeing => a.Species == Species.Deer ? 1.35 : 1.1,
             AnimalState.Chasing => 1.3,
             AnimalState.Attacking => 1.1,
-            AnimalState.Grazing => 0.15,
+            AnimalState.Grazing => Cfg.LivingAnimals && a.Species == Species.Boar && !(_forestCell?[GrazeCell(a.X, a.Y)] ?? true) ? 0.5 : 0.15,
             AnimalState.Wandering => 0.25 + 0.3 * a.T.Activity,
             _ => 0.03,
         };
@@ -392,7 +396,7 @@ public sealed partial class TownSim
             if (Cfg.AnimalPathfinding) { GiveUp(a, a.Stamina <= 0.15 ? "tired" : "lost it"); return; }
             a.Target = -1;
         }
-        bool active = night || dusk || a.T.Activity > 0.8;
+        bool active = night || dusk || a.T.Activity > 0.8 || Cfg.LivingAnimals && Tick - a.LastFed > TownClock.TicksPerDay; // hungry wolves hunt by day too
         bool gaveUp = Cfg.AnimalPathfinding && Tick < a.GiveUpUntil;
         if (Cfg.PreyBreeding && PreyTooFew()) gaveUp = true; // stage 12.3: wolves ease off when the deer are few
         if (active && br.Hunger > 0.45 && !gaveUp)
@@ -474,7 +478,7 @@ public sealed partial class TownSim
             {
                 AnimalState.Fleeing => -Dist(x, y, a.ThreatX, a.ThreatY) * 2 + (Map[x, y] == Tile.Tree ? -1.5 : 0),
                 AnimalState.Chasing or AnimalState.Attacking => Dist(x, y, gx, gy),
-                AnimalState.Grazing => -2 * a.Brain.FoodAt(x, y) - (Map[x, y] is Tile.Field ? 1.2 : Map[x, y] == Tile.Grass ? 0.5 : 0) + 1.5 * a.Brain.DangerAt(x, y),
+                AnimalState.Grazing => -2 * a.Brain.FoodAt(x, y) - (Cfg.LivingAnimals && a.Species == Species.Boar && Map[x, y] == Tile.Tree ? 1.5 : 0) - (Map[x, y] is Tile.Field ? 1.2 : Map[x, y] == Tile.Grass ? 0.5 : 0) + 1.5 * a.Brain.DangerAt(x, y),
                 AnimalState.Resting => Map[x, y] == Tile.Tree ? -1 : 0,
                 _ => 1.5 * a.Brain.DangerAt(x, y) - 0.4 * a.T.Exploration * (dx * Math.Sign(a.X - a.PrevX + 0.1) + dy * Math.Sign(a.Y - a.PrevY + 0.1)),
             };
@@ -518,6 +522,9 @@ public sealed partial class TownSim
     {
         switch (a.State)
         {
+            case AnimalState.Grazing when Cfg.LivingAnimals:
+                LiveGraze(a, br);
+                break;
             case AnimalState.Grazing:
                 var t = Map[a.X, a.Y];
                 if (t is Tile.Grass or Tile.Field)
@@ -560,6 +567,7 @@ public sealed partial class TownSim
         a.State = AnimalState.Dead; a.DiedTick = Tick; a.Target = -1;
         a.AddEvent(new NpcEvent(Tick, EventKind.Killed, $"died: {cause}"));
         AnimalDeaths.Add(new AnimalDeath(a.Species, a.T, a.BornTick, Tick, cause));
+        if (Cfg.LivingAnimals) CountWildDeath(a, cause);
         foreach (var w in Animals) if (w.Target == a.Id && w.State == AnimalState.Chasing) { w.Target = -1; w.State = AnimalState.Wandering; }
     }
 
@@ -736,25 +744,33 @@ public sealed partial class TownSim
     {
         // A running deer is hard to hit; everything else is hit about two times in three.
         double hit = a.Species == Species.Deer && a.State == AnimalState.Fleeing && a.Stamina > 0.3 ? 0.3 : 0.65;
+        if (Cfg.Wear && n.Armed) hit = Math.Min(0.95, hit * 1.3);   // 18.1: a weapon hits more often
         if (n.Rng.NextDouble() > hit) return;
         double dmg = 3 * (n.Job == Job.Smith ? 1.5 : n.Job == Job.Farmer ? 1.2 : 1) * (0.7 + 0.6 * n.Health / 100);
         a.Health -= dmg; a.HitsTaken++;
         a.Brain.Learn(a.X, a.Y, -1, 1);
         a.Brain.Fear += 0.4;
         // A dangerous animal hits back at someone next to it.
-        if (Dangerous(a) && a.Rng.NextDouble() < 0.5) Hurt(n, (a.Species == Species.Boar ? 8 : 6) * (0.5 + a.T.Aggressiveness), a);
-        if (a.Species == Species.Deer && a.Rng.NextDouble() < 0.15) Hurt(n, 3, a);
+        double worn = WornShoesOf(n) ? 1.3 : 1;   // 18.1: worn shoes, a worse footing
+        if (Dangerous(a) && a.Rng.NextDouble() < 0.5 * worn) Hurt(n, (a.Species == Species.Boar ? 8 : 6) * (0.5 + a.T.Aggressiveness), a);
+        if (a.Species == Species.Deer && a.Rng.NextDouble() < 0.15 * worn) Hurt(n, 3, a);
         if (a.Health > 0 || n.HuntParty < 0) return; // alive, or the blow back made me give up
 
         var party = Hunts[n.HuntParty];
         var near = party.Members.Where(id => Dist(People[id].X, People[id].Y, a.X, a.Y) <= 6).ToList();
         Die(a, $"hunted by {near.Count} ({string.Join(", ", near.Select(id => People[id].Name))})");
+        if (Cfg.Crafts && Inv is not null && a.Species is Species.Deer or Species.Boar)   // 18.4: the hide goes to the tannery (carried, abstracted)
+        {
+            int t = NearestCraftTo(a.X, a.Y, Craft.Tannery);
+            if (t < 0) t = NearestOfKindTo(a.X, a.Y, BuildingKind.Exchange);
+            if (t >= 0) AddInv(t, Good.Hide, 1, made: true);
+        }
         party.Outcome = "killed"; party.EndTick = Tick;
         foreach (int id in near)
         {
             var h = People[id];
             h.Stats.HuntsWon++;
-            if (a.Species == Species.Deer) h.Pantry = Math.Min(Cfg.PantryMax, h.Pantry + Cfg.MeatPerHunter);
+            if (a.Species == Species.Deer) h.Pantry = Math.Min(Cfg.Crafts ? PantryCap(h) : Cfg.PantryMax, h.Pantry + Cfg.MeatPerHunter);
             h.Emo.Feel(0.35, 0.3, $"we got {a.Name}", Tick);
             h.AddEvent(new NpcEvent(Tick, EventKind.Killed, $"{a.Name} killed with {near.Count - 1} others{(a.Species == Species.Deer ? $", +{Cfg.MeatPerHunter} meat" : "")}", -1, -1));
             // Hunting together binds people.
